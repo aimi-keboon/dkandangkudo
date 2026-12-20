@@ -1521,3 +1521,10 @@ footer a { font-weight:800;text-decoration:underline;text-underline-offset:3px; 
   #stable-reviews small { font-size:.73rem; }
   .stable-profile-link { font-size:.8rem; }
 }
+#stable-info { scroll-margin-top:86px; }
+.stable-gallery img { cursor:zoom-in; }
+.stable-gallery img:focus-visible { outline:3px solid white; outline-offset:-4px; }
+#stable-viewer { border:0; padding:0; background:#11221a; border-radius:14px; max-width:95vw; max-height:92dvh; }
+#stable-viewer::backdrop { background:rgba(5,16,10,.9); }
+#stable-viewer img { display:block; max-width:95vw; max-height:90vh; max-height:90dvh; object-fit:contain; }
+#stable-viewer button { position:absolute; top:8px; right:8px; background:white; color:var(--forest); border:0; border-radius:50%; width:44px; height:44px; font:28px/1 system-ui; cursor:pointer; }

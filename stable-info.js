@@ -139,6 +139,27 @@
   prev.addEventListener("click", () => move(-1));
   next.addEventListener("click", () => move(1));
   gallery.addEventListener("scroll", updateCount, {passive:true});
+  const viewer = document.getElementById("stable-viewer");
+  const fullPhoto = viewer.querySelector("img");
+  for (const photo of gallery.querySelectorAll("img")) {
+    photo.tabIndex = 0;
+    photo.setAttribute("role", "button");
+    photo.setAttribute("aria-label", "Enlarge photo: " + photo.alt);
+    photo.addEventListener("click", () => {
+      fullPhoto.src = photo.src;
+      fullPhoto.alt = photo.alt;
+      viewer.showModal();
+    });
+    photo.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        photo.click();
+      }
+    });
+  }
+  viewer.addEventListener("click", event => {
+    if (event.target !== fullPhoto) viewer.close();
+  });
   setupSlides();
   if (!key) return;
 
