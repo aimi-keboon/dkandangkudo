@@ -249,7 +249,7 @@ function doPost(e) {
         success_url:DKK.baseUrl+"/booking.html?checkout=success&ref="+encodeURIComponent(id),
         cancel_url:DKK.baseUrl+"/booking.html?checkout=cancel"
       };
-      const productNames={"lesson-trial":"Trial lessons (2 sessions)","lesson-5":"Horse riding lessons (5 sessions)",
+      const productNames={"lesson-trial":"Trial class (1 session)","lesson-5":"Horse riding lessons (5 sessions)",
          "lesson-10":"Horse riding lessons (10 sessions)","paddock-hour":"Paddock riding (hourly)"};
        addLine_(f,0,productNames[o.service],o.unitCents,o.pax*o.hours);
       let item=1;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Book Horse Riding Lessons or Paddock Riding | D'Kandang Kudo</title>
-  <meta name="description" content="Book horse riding lessons (2-session trial RM75, 5 sessions RM450, 10 sessions RM850) or paddock riding at RM100/hour. Optional helmet and boots rentals.">
+  <meta name="description" content="Book trial riding classes at RM75 each (maximum 2 per rider), 5 lessons at RM450, 10 lessons at RM850, or paddock riding at RM100/hour. Optional helmet and boots rentals.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -24,18 +24,18 @@
       <input type="hidden" id="ridersJson" name="riders_json" value="">
       <div><label for="service">Riding option</label>
         <select id="service" name="service" required>
-          <option value="lesson-trial">Trial lessons — 2 sessions · RM75 (one-time per rider)</option>
+          <option value="lesson-trial">Trial class — RM75 per class (maximum 2 per rider)</option>
           <option value="lesson-5">Horse riding lessons — 5 sessions · RM450</option>
           <option value="lesson-10">Horse riding lessons — 10 sessions · RM850</option>
           <option value="paddock-hour">Ride in the paddock — RM100/hour</option>
         </select>
-        <p class="small">Trial lessons are available only once per rider. Returning students should choose the 5- or 10-session package.</p>
+        <p class="small">Book one trial class at a time. Each rider may take a maximum of two trial classes (RM75 each). After two trial classes, choose a 5- or 10-session package.</p>
       </div>
       <input type="hidden" id="hours" name="hours" value="1">
       <div class="form-grid"><div><label for="bookingName">Main booking contact name</label><input id="bookingName" name="name" required maxlength="120" autocomplete="name" placeholder="Your full name"></div>
       <div><label for="bookingPhone">Main booking contact mobile</label><input id="bookingPhone" name="phone" type="tel" required autocomplete="tel" placeholder="+60 12-345 6789"></div></div>
       <div><label for="bookingEmail">Confirmation email</label><input id="bookingEmail" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
-      <div><label for="pax">Number of riders</label><input id="pax" type="number" name="pax" min="1" max="10" step="1" value="1" required inputmode="numeric"><p class="small">The selected lesson package or one-hour paddock ride is charged per rider, up to 10 riders. Provide details for everyone.</p></div>
+      <div><label for="pax">Number of riders</label><input id="pax" type="number" name="pax" min="1" max="10" step="1" value="1" required inputmode="numeric"><p class="small">The selected trial class, lesson package or one-hour paddock ride is charged per rider, up to 10 riders. Provide details for everyone.</p></div>
       <fieldset class="riders-fieldset"><legend>Rider details &amp; equipment rental</legend><p class="small">Helmet rental RM15 and boots rental RM15 per rider for the initial visit. Future lesson-session rentals can be arranged separately.</p><div id="ridersContainer" class="riders-container"></div></fieldset>
       <div class="form-grid"><div><label for="rideDate">Preferred first ride date</label><input id="rideDate" type="date" name="date" required><div id="rideDateHint" class="small">Closed Mondays. All dates are subject to confirmation.</div></div>
       <div><label for="preferredTime">Preferred one-hour slot</label>

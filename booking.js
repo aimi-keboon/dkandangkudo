@@ -9,7 +9,7 @@
   const timeInput = document.getElementById("preferredTime");
   const prices = {"lesson-trial":75,"lesson-5":450,"lesson-10":850,"paddock-hour":100};
   const allowedSlots = ["07:00","08:00","09:00","10:00","11:00","16:00","17:00","18:00"];
-  const labels = {"lesson-trial":"Trial (2 sessions)","lesson-5":"5 lessons","lesson-10":"10 lessons","paddock-hour":"Paddock riding"};
+  const labels = {"lesson-trial":"Trial class (1 session)","lesson-5":"5 lessons","lesson-10":"10 lessons","paddock-hour":"Paddock riding"};
   const container = document.getElementById("ridersContainer");
   const riderJsonInput = document.getElementById("ridersJson");
   const dateInput = document.getElementById("rideDate");

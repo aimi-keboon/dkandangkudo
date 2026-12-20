@@ -1,7 +1,7 @@
 D'KANDANG KUDO STABLE — RIDING SERVICES WEBSITE
 
 CURRENT OFFERINGS (PER RIDER)
-- Trial horse riding lessons: RM75 for 2 sessions
+- Trial horse riding lessons: RM75 per class, one class per booking, maximum 2 per rider
 - Horse riding lessons: RM450 for 5 sessions
 - Horse riding lessons: RM850 for 10 sessions
 - Paddock riding: RM100 per one-hour session
@@ -21,7 +21,7 @@ WEB FILES
 Bookings select one-hour slots within 7 AM–12 PM or 4 PM–7 PM (7, 8, 9, 10, 11 AM; 4, 5, 6 PM starts). Slots are requests, not guaranteed. For multi-session lesson packages, follow-up dates are arranged directly with the stable. New memberships and outrides are no longer sold. Existing membership subscription records and payment tracking remain intact; retiring new sales does not automatically cancel existing Stripe subscriptions.
 
 IMPORTANT
-The live Google Apps Script deployment is NOT automatically updated when GitHub changes. Before publishing the new booking form, deploy the new Code.gs to the matching Apps Script endpoint. Follow apps-script/README.md exactly. The old backend cannot process the new riding service fields. Do not enable real payment during migration until the live Stripe prices and booking totals are verified.
+The live Google Apps Script deployment is NOT automatically updated when GitHub changes. Before publishing the new booking form, deploy the new Code.gs to the matching Apps Script endpoint. Follow apps-script/README.md exactly. Redeploy the updated backend to ensure the Stripe checkout label describes one trial class. The maximum of two trial classes per rider is a stable eligibility policy; staff must check previous trial bookings before confirming a ride. Do not enable real payment during migration until the live Stripe prices and booking totals are verified.
 
 Website domain: dkandangkudo.com
 Stable phone: +60 19-258 4291
