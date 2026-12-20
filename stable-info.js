@@ -2,17 +2,13 @@
 (() => {
   const details = document.getElementById("stable-info");
   if (!details) return;
-  const tabs = Array.from(details.querySelectorAll('[role="tab"]'));
-  const map = document.getElementById("stable-map-frame");
   const key = details.dataset.googleApiKey.trim();
   const placeId = details.dataset.placeId;
-  const summary = details.querySelector("summary");
   const gallery = document.getElementById("stable-photo-gallery");
   const photoStatus = document.getElementById("stable-photo-status");
   const reviews = document.getElementById("stable-review-list");
   const reviewStatus = document.getElementById("stable-review-status");
   let mapsPromise;
-  const attempted = new Set();
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -84,6 +80,7 @@
       figures.push(figure);
     }
     gallery.replaceChildren(...figures);
+    setupSlides();
     photoStatus.textContent = "Google Maps";
     photoStatus.classList.add("stable-attribution");
   }
@@ -95,6 +92,7 @@
     await place.fetchFields({fields:["rating","userRatingCount","reviews"]});
     const elements = [];
     if (typeof place.rating === "number") {
+      document.getElementById("stable-score").textContent = place.rating.toFixed(1) + " ★ · Google reviews";
       const score = node("p", "", "stable-rating");
       const text = place.rating.toFixed(1) + " / 5" +
         (typeof place.userRatingCount === "number" ? " (" + place.userRatingCount + " reviews)" : "");
@@ -113,53 +111,48 @@
       if (review.text) card.append(node("p",review.text));
       elements.push(card);
     }
-    if (!elements.length) elements.push(node("p","No Google reviews are currently available."));
+    if (!elements.length) return;
     reviews.replaceChildren(...elements);
     reviewStatus.textContent = "Google Maps";
     reviewStatus.classList.add("stable-attribution");
   }
 
-  function loadPanel(tab) {
-    if (tab.id === "stable-tab-location") {
-      if (!map.src || map.src === "about:blank") map.src = map.dataset.src;
-      return;
-    }
-    // No API key: show the website photo and clearly labelled public-review snapshot.
-    if (!key || attempted.has(tab.id)) return;
-    attempted.add(tab.id);
-    const isPhotos = tab.id === "stable-tab-photos";
-    const status = isPhotos ? photoStatus : reviewStatus;
-    status.textContent = "Loading Google Maps information…";
-    (isPhotos ? googlePhotos() : googleReviews()).catch(() => {
-      status.textContent = "Live Google Maps content is temporarily unavailable. You can still open the Google listing below.";
-    });
+  const prev = details.querySelector(".stable-prev");
+  const next = details.querySelector(".stable-next");
+  const count = document.getElementById("stable-count");
+  const position = () => Math.round(gallery.scrollLeft / Math.max(1, gallery.clientWidth));
+  function updateCount() {
+    count.textContent = (position()+1) + " / " + gallery.children.length;
   }
-
-  function activate(tab, focus) {
-    for (const other of tabs) {
-      const selected = other === tab;
-      other.setAttribute("aria-selected", String(selected));
-      other.tabIndex = selected ? 0 : -1;
-      document.getElementById(other.getAttribute("aria-controls")).hidden = !selected;
-    }
-    if (focus) tab.focus();
-    if (details.open) loadPanel(tab);
+  function setupSlides() {
+    prev.hidden = next.hidden = count.hidden = gallery.children.length < 2;
+    gallery.scrollLeft = 0;
+    updateCount();
   }
+  function move(by) {
+    const n = gallery.children.length;
+    if (n < 2) return;
+    const target = (position() + by + n) % n;
+    gallery.scrollTo({left:target * gallery.clientWidth,
+      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  }
+  prev.addEventListener("click", () => move(-1));
+  next.addEventListener("click", () => move(1));
+  gallery.addEventListener("scroll", updateCount, {passive:true});
+  setupSlides();
+  if (!key) return;
 
-  tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => activate(tab, false));
-    tab.addEventListener("keydown", event => {
-      const next = {ArrowRight:(i+1)%tabs.length, ArrowLeft:(i+tabs.length-1)%tabs.length, Home:0, End:tabs.length-1}[event.key];
-      if (next === undefined) return;
-      event.preventDefault();
-      activate(tabs[next], true);
+  function loadLive() {
+    googlePhotos().catch(() => { photoStatus.textContent = "Live photos unavailable."; });
+    googleReviews().catch(() => { reviewStatus.textContent = "Live reviews unavailable."; });
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        loadLive();
+      }
     });
-  });
-  details.addEventListener("toggle", () => {
-    if (details.open) loadPanel(tabs.find(tab => tab.getAttribute("aria-selected") === "true") || tabs[0]);
-  });
-  details.querySelector(".stable-close").addEventListener("click", () => {
-    details.open = false;
-    summary.focus({preventScroll:false});
-  });
+    observer.observe(details);
+  } else loadLive();
 })();

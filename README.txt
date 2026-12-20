@@ -27,9 +27,9 @@ Website domain: dkandangkudo.com
 Stable phone: +60 19-258 4291
 
 STABLE INFORMATION PANEL
-The homepage includes a collapsed Photos / Reviews / Location panel. The included website photo,
-dated public rating/review summary, and embedded location map work without paid API setup.
-Google listing links are optional fallbacks. The map is only loaded when its tab is selected.
+The homepage shows a photo carousel alongside a lazy-loaded map and a dated review summary.
+Add one figure with an image per local photo to #stable-photo-gallery. Controls appear
+when there is more than one image. Live Google photos replace local images when available.
 
 To enable live Google photos and reviews, create a Google Maps Platform project with billing
 and enable Maps JavaScript API and Places API (New). Review Google's pricing, terms and
@@ -38,5 +38,5 @@ policy). Use a browser API key restricted by HTTP referrer to dkandangkudo.com a
 preview origin, and restrict it to the required APIs. Set usage quotas and budget alerts.
 Set data-google-api-key on #stable-info in index.html to the restricted browser key, never a
 server secret. The configured place ID is ChIJXd5JkJbpzTERJOWp8xVstZ8. Live content is fetched
-only when visitors open the relevant tab and is not saved to the repository. Photos and reviews
+only as the card enters the viewport and is not saved to the repository. Photos and reviews
 include Google Maps and contributor attribution. No paid API key is enabled by default.

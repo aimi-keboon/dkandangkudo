@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Horse Riding Lessons &amp; Paddock Rides | D'Kandang Kudo Stable</title>
   <meta name="description" content="Horse riding lessons, trial lessons and paddock riding at D'Kandang Kudo Stable. Trial classes RM75 each (maximum 2 per rider); paddock riding RM100 per hour.">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=stable3">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -67,48 +67,40 @@
             <a class="btn btn-outline" href="booking.html?service=paddock-hour">Book paddock ride</a>
           </article>
         </div>
-        <details class="stable-info" id="stable-info" data-google-api-key="" data-place-id="ChIJXd5JkJbpzTERJOWp8xVstZ8">
-          <summary class="stable-info-summary">
-            <span class="stable-info-copy">
-              <strong>Explore our stable</strong>
-              <span class="stable-info-meta">Photos, reviews &amp; location</span>
-            </span>
-            <span class="stable-info-action" aria-hidden="true">
-              <span class="stable-info-open-label">View details</span>
-              <span class="stable-info-close-label">Close</span>
-              <span class="stable-info-chevron"></span>
-            </span>
-          </summary>
-          <div class="stable-info-content">
-            <div class="stable-tabs" role="tablist" aria-label="Stable information">
-              <button type="button" id="stable-tab-photos" role="tab" aria-selected="true" aria-controls="stable-photos">Photos</button>
-              <button type="button" id="stable-tab-reviews" role="tab" aria-selected="false" aria-controls="stable-reviews" tabindex="-1">Reviews</button>
-              <button type="button" id="stable-tab-location" role="tab" aria-selected="false" aria-controls="stable-location" tabindex="-1">Location</button>
+        <section class="stable-info" id="stable-info" aria-labelledby="stable-title" data-google-api-key="" data-place-id="ChIJXd5JkJbpzTERJOWp8xVstZ8">
+          <header class="stable-heading">
+            <h2 id="stable-title">D’Kandang Kudo Equestrian</h2>
+            <div class="stable-byline">
+              <a href="#stable-reviews" id="stable-score" aria-label="Read the Google review summary"><strong>5.0</strong> <span aria-hidden="true">★★★★★</span> <u>Google reviews</u></a>
+              <span>Siliau, Negeri Sembilan</span>
             </div>
-            <div id="stable-photos" role="tabpanel" aria-labelledby="stable-tab-photos" tabindex="0">
+          </header>
+          <div class="stable-media">
+            <div class="stable-carousel" role="region" aria-label="Stable photos">
               <div id="stable-photo-gallery" class="stable-gallery">
-                <figure><img src="img/outride-hero.jpg" alt="Horse riding" loading="lazy"><figcaption>Website photo</figcaption></figure>
+                <figure><img src="img/outride-hero.jpg" alt="Riders on a tree-lined trail at D’Kandang Kudo" loading="lazy"></figure>
               </div>
-              <p id="stable-photo-status" class="stable-info-note" aria-live="polite">More photos are available on our Google listing.</p>
-              <a class="stable-profile-link" href="https://share.google/4D2YEM4XT6NJR5cBn">More photos on Google Maps ↗</a>
+              <button type="button" class="stable-prev" aria-label="Previous photo" hidden>‹</button>
+              <button type="button" class="stable-next" aria-label="Next photo" hidden>›</button>
+              <span id="stable-count" aria-live="polite" hidden></span>
             </div>
-            <div id="stable-reviews" role="tabpanel" aria-labelledby="stable-tab-reviews" tabindex="0" hidden>
-              <div id="stable-review-list">
-                <p class="stable-rating"><span aria-hidden="true">★★★★★</span> <strong>5.0 / 5</strong></p>
-                <p>Public feedback has highlighted experienced trainers, horse availability and affordable riding.</p>
-                <p class="stable-info-note">Google listing snapshot, checked 20 December 2026. Ratings and reviews may change.</p>
-              </div>
-              <p id="stable-review-status" class="stable-info-note" aria-live="polite"></p>
-              <a class="stable-profile-link" href="https://share.google/4D2YEM4XT6NJR5cBn">All reviews on Google Maps ↗</a>
-            </div>
-            <div id="stable-location" role="tabpanel" aria-labelledby="stable-tab-location" tabindex="0" hidden>
-              <p class="stable-address"><strong>D Kandang Kudo Equestrian</strong><br>Lot 2947, Kampung Jimah Baru, 71950 Siliau, Negeri Sembilan, Malaysia</p>
-              <iframe id="stable-map-frame" class="stable-map-frame" title="Google Maps — D Kandang Kudo Equestrian" data-src="https://www.google.com/maps?q=D%20Kandang%20Kudo%20Equestrian%2C%20LOT%202947%2C%20Kampung%20Jimah%20Baru%2C%2071950%20Siliau%2C%20Negeri%20Sembilan%2C%20Malaysia&amp;output=embed" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
-              <a class="stable-profile-link" href="https://www.google.com/maps/search/?api=1&amp;query=D%20Kandang%20Kudo%20Equestrian&amp;query_place_id=ChIJXd5JkJbpzTERJOWp8xVstZ8">Directions on Google Maps ↗</a>
-            </div>
-            <button class="stable-close" type="button">Close details</button>
+            <iframe id="stable-map-frame" class="stable-map-frame" title="Google Maps — D Kandang Kudo Equestrian" src="https://www.google.com/maps?q=D%20Kandang%20Kudo%20Equestrian%2C%20LOT%202947%2C%20Kampung%20Jimah%20Baru%2C%2071950%20Siliau%2C%20Negeri%20Sembilan%2C%20Malaysia&amp;output=embed" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
           </div>
-        </details>
+          <div class="stable-place">
+            <span>Lot 2947, Kampung Jimah Baru, 71950 Siliau</span>
+            <a class="btn btn-outline" href="https://www.google.com/maps/search/?api=1&amp;query=D%20Kandang%20Kudo%20Equestrian&amp;query_place_id=ChIJXd5JkJbpzTERJOWp8xVstZ8">Directions ↗</a>
+          </div>
+          <div id="stable-photo-status" class="stable-info-note" aria-live="polite"></div>
+          <div id="stable-reviews">
+            <div id="stable-review-list">
+              <strong>What riders say</strong>
+              <p>Riders highlight the experienced trainers, choice of horses and affordable lessons.</p>
+              <small>Google review summary · 20 Dec 2026</small>
+            </div>
+            <div id="stable-review-status" class="stable-info-note" aria-live="polite"></div>
+            <a class="stable-profile-link" href="https://share.google/4D2YEM4XT6NJR5cBn">See all photos &amp; reviews on Google ↗</a>
+          </div>
+        </section>
       </div>
     </section>
     <section class="section alt" id="rentals">
@@ -129,6 +121,6 @@
   </main>
   <footer><div class="container">© <span id="year"></span> D'Kandang Kudo Stable · Kampung Jimah Baru, Negeri Sembilan · <a href="tel:+60192584291">+60 19-258 4291</a></div></footer>
   <script src="script.js"></script>
-  <script src="stable-info.js"></script>
+  <script src="stable-info.js?v=stable3"></script>
 </body>
 </html>
