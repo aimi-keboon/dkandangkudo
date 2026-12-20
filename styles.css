@@ -1477,3 +1477,54 @@ footer a { font-weight:800;text-decoration:underline;text-underline-offset:3px; 
   .booking-form textarea { min-height:72px; }
   .booking-summary { padding:11px; }
 }
+
+/* Expandable stable info; collapsed by default to keep the page compact. */
+.stable-info { margin-top:20px; background:#fff; border:1px solid var(--line); border-radius:20px; overflow:hidden; box-shadow:0 8px 24px rgba(31,42,34,.06); }
+.stable-info-summary { display:flex; align-items:center; gap:16px; padding:16px; cursor:pointer; list-style:none; min-width:0; }
+.stable-info-summary::-webkit-details-marker { display:none; }
+.stable-info-summary:focus-visible { outline:3px solid #d6a854; outline-offset:-3px; }
+.stable-info-thumb { width:96px; height:80px; object-fit:cover; border-radius:12px; flex:none; }
+.stable-info-copy { display:grid; gap:2px; flex:1; min-width:0; }
+.stable-info-copy strong { color:var(--forest); font-size:1.12rem; line-height:1.25; }
+.stable-info-copy>span:not(.stable-info-meta) { font-size:.93rem; }
+.stable-info-meta { color:var(--muted); font-size:.82rem; line-height:1.4; }
+.stable-info-chevron { flex:0 0 12px; width:12px; height:12px; border:solid var(--forest); border-width:0 2px 2px 0; transform:rotate(45deg); margin-right:7px; }
+.stable-info[open] .stable-info-chevron { transform:rotate(225deg); }
+.stable-info-content { border-top:1px solid var(--line); padding:18px; }
+.stable-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; background:#eff2eb; border-radius:12px; padding:4px; margin:0 0 16px; }
+.stable-tabs button { border:1px solid transparent; border-radius:9px; background:transparent; color:var(--forest); font:inherit; font-weight:700; cursor:pointer; min-height:44px; padding:6px; }
+.stable-tabs button[aria-selected="true"] { background:#fff; border-color:var(--line); box-shadow:0 2px 6px rgba(31,42,34,.06); }
+.stable-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.stable-gallery figure { margin:0; min-width:0; background:#f7f6f1; border-radius:12px; overflow:hidden; }
+.stable-gallery figure:only-child { grid-column:1/-1; }
+.stable-gallery img { width:100%; height:clamp(140px,25vw,280px); object-fit:cover; }
+.stable-gallery figcaption { padding:5px 9px; color:var(--muted); font-size:.76rem; overflow-wrap:anywhere; }
+.stable-info-content p { margin:0 0 10px; }
+.stable-info-note { color:var(--muted); font-size:.82rem; line-height:1.45; margin:8px 0!important; }
+.stable-profile-link { display:inline-block; color:var(--forest); text-decoration:underline; text-underline-offset:3px; font-weight:700; font-size:.86rem; padding:7px 0; }
+.stable-rating { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.stable-rating span { color:#9a6916; letter-spacing:1px; }
+.stable-rating strong { color:var(--forest); }
+.stable-review { border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; overflow-wrap:anywhere; }
+.stable-review .stable-review-author { font-weight:700; color:var(--forest); }
+.stable-review p { white-space:pre-line; margin:6px 0 0; }
+.stable-address { font-size:.92rem; }
+.stable-map-frame { width:100%; height:300px; display:block; border:0; border-radius:12px; background:#eef2eb; }
+.stable-close { display:block; width:100%; min-height:44px; margin-top:10px; border:1px solid var(--forest); border-radius:999px; background:#fff; color:var(--forest); font:inherit; font-weight:700; cursor:pointer; }
+.stable-attribution { font-size:.8rem; color:var(--ink); margin:10px 0 0; font-weight:650; }
+@media(max-width:600px) {
+  .stable-info { margin-top:12px; border-radius:14px; }
+  .stable-info-summary { gap:10px; padding:10px; }
+  .stable-info-thumb { width:64px; height:64px; border-radius:9px; }
+  .stable-info-copy strong { font-size:.96rem; }
+  .stable-info-copy>span:not(.stable-info-meta) { font-size:.78rem; line-height:1.3; }
+  .stable-info-meta { font-size:.68rem; }
+  .stable-info-content { padding:10px; }
+  .stable-tabs { margin-bottom:10px; }
+  .stable-tabs button { font-size:.82rem; }
+  .stable-gallery { gap:7px; }
+  .stable-gallery img { height:clamp(110px,38vw,190px); }
+  .stable-gallery figure:only-child img { height:180px; }
+  .stable-map-frame { height:245px; }
+  .stable-info-content p { font-size:.85rem; }
+}
