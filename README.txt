@@ -12,13 +12,13 @@ WEB FILES
 - index.html: Riding services landing page and prices
 - booking.html: Package purchase and rider login email form
 - booking.js: Frontend package selection and total preview
-- membership.html: Retired membership signup information
+- membership.html: Annual club membership pricing and cancellation details
 - styles.css: Shared styles
 - script.js: Mobile navigation and footer helpers
 - apps-script/Code.gs: Server-side input validation, prices, Stripe Checkout and Sheets logging; renames existing Oride booking / Outride Bookings tab to Riding Bookings in place on setup
 - apps-script/README.md: Mandatory deployment, privacy and payment instructions
 
-Bookings select one-hour slots within 7 AM–12 PM or 4 PM–7 PM (7, 8, 9, 10, 11 AM; 4, 5, 6 PM starts). Slots are requests, not guaranteed. Each paid rider signs in with their individual email and books each session independently. Each hour allows up to three rider bookings. Run setupPaidRides before deployment. New memberships and outrides are no longer sold. Existing membership subscription records and payment tracking remain intact; retiring new sales does not automatically cancel existing Stripe subscriptions.
+Bookings select one-hour slots within 7 AM–12 PM or 4 PM–7 PM (7, 8, 9, 10, 11 AM; 4, 5, 6 PM starts). Slots are requests, not guaranteed. Each paid rider signs in with their individual email and books each session independently. Each hour allows up to three rider bookings. Run setupPaidRides before deployment. New riders can opt in to a RM60 annual club subscription with their first club pack. Only membership renews. Existing monthly subscriptions continue unchanged.
 
 IMPORTANT
 The live Google Apps Script deployment is NOT automatically updated when GitHub changes. Before publishing the new booking form, deploy the new Code.gs to the matching Apps Script endpoint. Follow apps-script/README.md exactly. Do not enable real payment during migration until the live Stripe prices and booking totals are verified.

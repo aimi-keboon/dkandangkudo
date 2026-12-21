@@ -151,3 +151,53 @@ sub.status="canceled";
 assert.throws(()=>ctx.checkRate_(makeOrder("club-10"),clubBook));
 ctx.checkRate_(makeOrder("single"),clubBook);
 console.log("Coaching rates, equipment, membership and non-expiring credits passed");
+
+// Annual membership is the only recurring line. Simulate the initial checkout and a later renewal.
+const joinOrder=(sku,helmet=false,overrides={})=>ctx.parseRiding_({...purchase,service:sku,
+  annual_consent:"annual-rm60-v1",email:example.email,pax:1,riders_json:JSON.stringify([{...example,helmet}]),...overrides});
+assert.throws(()=>joinOrder("single"),/requires/);
+assert.throws(()=>joinOrder("club-5",false,{email:"other@example.org"}),/matching/);
+assert.throws(()=>joinOrder("club-5",false,{annual_consent:"bad"}),/consent/);
+const annualId="DKK-ANN-123";
+for(const [sku,base] of [["club-5",61000],["club-10",106000]]){
+  for(const helmet of [true,false]){
+    const o=joinOrder(sku,helmet),f=ctx.checkoutFields_(o,annualId);
+    assert.equal(o.totalCents,base+(helmet?1500:0));
+    assert.equal(f.mode,"subscription");
+    const lines=Object.keys(f).filter(k=>k.endsWith("[recurring][interval]"));
+    assert.equal(lines.length,1);assert.equal(f[lines[0]],"year");
+    assert.equal(f[lines[0].replace("[recurring][interval]","[unit_amount]")],"6000");
+    assert.equal(f["subscription_data[metadata][dkk_annual]"],annualId);
+  }
+}
+assert.equal(ctx.checkoutFields_(makeOrder("club-5"),"DKK-RID-1").mode,"payment");
+sub.status="active";
+assert.throws(()=>ctx.preventDuplicate_(example.email,clubBook),/existing/);
+const annualSub={status:"active",metadata:{dkk_annual:annualId},latest_invoice:"in_first",
+ items:{data:[{quantity:1,price:{unit_amount:6000,currency:"myr",recurring:{interval:"year",interval_count:1}}}]}};
+assert(ctx.annualPlan_(annualSub,annualId));
+annualSub.items.data[0].price.recurring.interval="month";
+assert(!ctx.annualPlan_(annualSub,annualId));
+annualSub.items.data[0].price.recurring.interval="year";
+const memRows=[],orderRows=[],guestRows=[];
+const mockSheet=rows=>({getLastRow:()=>rows.length+1,getParent:()=>annualBook,
+ appendRow:r=>rows.push(r),getRange:(n,c)=>({getValues:()=>rows.map(r=>r.slice()),
+ setValues:rs=>rows.push(...rs),setValue:v=>rows[n-2][c-1]=v})});
+const memSheet=mockSheet(memRows);
+const annualBook={getSheetByName:n=>n==="Membership Registrations"?memSheet:mockSheet(n==="Riding Bookings"?orderRows:guestRows)};
+const checkoutSession={id:"cs_test_123",mode:"subscription",currency:"myr",client_reference_id:annualId,
+  status:"open",amount_total:61000};
+ctx.saveRiding_(joinOrder("club-5"),checkoutSession,annualId,annualBook);
+assert.equal(memRows[0][8],60);assert.equal(memRows[0][9],"Annual");assert.equal(orderRows[0][9],610);
+ctx.props_=()=>({getProperty:()=>"",setProperty(){}});
+ctx.stripe_=(_,path)=>path.startsWith("/checkout/")?checkoutSession:path.startsWith("/subscriptions/")?annualSub:{status:"paid"};
+assert.throws(()=>ctx.preventDuplicate_(example.email,annualBook),/existing/);
+ctx.syncMemberships_(memSheet);assert.equal(memRows[0][3],"Pending");
+Object.assign(checkoutSession,{status:"complete",payment_status:"paid",subscription:"sub_test1"});
+ctx.syncMemberships_(memSheet);assert.equal(memRows[0][2],"Active");
+annualSub.latest_invoice="in_next";ctx.syncMemberships_(memSheet);
+assert.equal(memRows[0][14],"in_next");assert.equal(orderRows.length,1);
+annualSub.status="past_due";ctx.syncMemberships_(memSheet);assert.equal(memRows[0][3],"Payment issue");
+annualSub.status="canceled";ctx.syncMemberships_(memSheet);assert.equal(memRows[0][2],"Inactive");
+assert.equal(orderRows.length,1);
+console.log("Annual checkout, duplicate prevention, renewal and cancellation checks passed");

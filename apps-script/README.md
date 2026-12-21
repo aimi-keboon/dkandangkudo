@@ -20,15 +20,15 @@ Use the existing web app and payment trigger owner. Keep the same deployment URL
 - Optional first-visit helmet RM15 per rider. Bring your own boots.
 
 
-Checkout checks each rider email against Active and Paid records in Membership Registrations and verifies the active Stripe subscription, paid latest invoice and configured membership price. Members and non-members check out separately. No new memberships are sold. Retain legacy sheet columns for historical records.
+Checkout checks each rider email against Active and Paid records in Membership Registrations and verifies the active Stripe subscription, paid latest invoice and configured membership price. Members and non-members check out separately. New club members enroll individually at checkout. Retain legacy sheet columns for historical records.
 
 Students select one of eight fixed one-hour slots: morning 7–8, 8–9, 9–10, 10–11, or 11–12; evening 4–5, 5–6, or 6–7. Out-of-hours starts are rejected by the backend. All sessions are selected after payment. Arrange later equipment rentals with the stable. Groups up to 10 riders can be booked. Staff confirm suitability and assign horses.
 
 ## What changed
 - Outrides are no longer offered and the legacy "public-outride-booking" source is not accepted.
-- New membership sales are disabled. The former membership page links back to riding options.
+- Membership is optional. Existing members leave the enrollment box unchecked.
 - Existing records and Stripe payment sync are retained. The former `Outride Bookings` or `Oride booking` tab is renamed **in place** to `Riding Bookings` when `setupDkkCheckout()` runs; no historical rows are discarded. The `Outride Riders` and `Membership Registrations` tabs retain existing records. New riding orders are stored in the renamed bookings sheet with extra **Riding Option**, **Paddock Hours**, and **Preferred Time** columns.
-- The webpage does not set the final Stripe price. Apps Script independently validates the service and calculates: riders × selected coaching rate + RM15 per selected helmet.
+- The webpage does not set the final Stripe price. Apps Script independently validates the service and calculates: riders × selected coaching rate + RM15 per selected helmet + RM60 only for an explicit new subscription.
 - A Stripe Checkout Session's total, currency, mode and booking ID are checked before the checkout URL is returned.
 
 ## Important: Deploy backend before accepting payments
@@ -43,7 +43,13 @@ https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4
 6. Check the website against the **actual deployed** backend before enabling real payments. Stop/disable checkout while migrating or use a separate new deployment URL; redeploy the updated backend so the Stripe checkout label matches the website's coaching prices.
 7. Only enable live charges after testing all service totals, rental choices, student login and slot selection, approval/refund handling and Stripe confirmations. Paid bookings still require a stable confirmation and may need manual refunds if declined.
 
-**Existing memberships:** The repository disables only *new registration*; it does not cancel existing Stripe subscriptions. Those must be managed explicitly in Stripe. Historical records stay in the existing spreadsheet.
+## Annual club billing
+
+- The unchecked Join option appears only on club packs. New members use one rider per checkout with the same receipt and rider email. Initial card payment is RM610 or RM1,060 plus RM15 if a helmet is selected. Stripe Checkout receives one inline recurring MYR price of 6000 sen per year. All other items are one-time. No annual Price ID or recurring Apps Script charge trigger is needed.
+- DKK-ANN orders share a reference and Checkout Session across Riding Bookings and Membership Registrations. The booking total includes the initial membership fee. Do not add it twice in reports. For compatibility the existing Monthly Fee (RM) column holds the fee per billing interval. Use the Billing column to distinguish Annual from Monthly. The signup version is recorded as annual-rm60-v1.
+- The existing sync checks the original payment and subscription, then rotates through up to 40 membership records per run. Membership renewals do not issue more credits. Failed payments suspend the club rate without deleting purchased sessions. A pending signup blocks another for the same email until the first Checkout Session expires (about 35 minutes) or is resolved. Check for untracked subscriptions before rollout.
+- To honor a cancellation request, find the subscription in Stripe using the saved ID and schedule cancellation at period end before renewal. The website lists the stable phone number. Previously sold RM50 monthly plans are neither migrated nor cancelled.
+- Deploy the new Apps Script version at the existing URL before accepting new memberships. Check that Stripe Billing and card payments are enabled. The existing project uses a live key. For end-to-end tests use an isolated copy with separate sandbox credentials, adapted key validation and test sheets. Do not test by charging a live card.
 
 **Privacy:** Each rider's phone number, weight, and experience are stored in a private sheet; restrict its access. The existing Stripe-sync trigger checks payment status using Stripe's API instead of relying on the browser redirect.
 

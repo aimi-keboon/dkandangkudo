@@ -5,6 +5,8 @@
 
   const paxInput = document.getElementById("pax");
   const serviceInput = document.getElementById("service");
+  const join = document.getElementById("annualConsent");
+  const annualSummary = document.getElementById("annualSummary");
   const prices = {"single":150,"coach-5":675,"coach-10":1250,"club-5":550,"club-10":1000};
   const labels = {"single":"Single class","coach-5":"5 classes","coach-10":"10 classes","club-5":"Club · 5 classes","club-10":"Club · 10 classes"};
   const container = document.getElementById("ridersContainer");
@@ -49,7 +51,14 @@
     const riders = currentRiders();
     const helmetCount = riders.filter(r => r.helmet).length;
     const base = riders.length * prices[serviceInput.value];
-    const total = base + helmetCount * 15;
+    const club = serviceInput.value.startsWith("club-");
+    document.getElementById("clubOffer").hidden = !club;
+    join.disabled = !club;
+    if (!club) join.checked = false;
+    const total = base + helmetCount * 15 + (join.checked ? 60 : 0);
+    annualSummary.hidden = !join.checked;
+    annualSummary.textContent = join.checked ? "Includes RM60 membership today. RM60 renews annually until cancelled." : "";
+    submit.textContent = join.checked ? "Review package and annual subscription" : "Review booking and continue to Stripe";
     document.getElementById("bookingTotal").textContent = currency.format(total) + " total";
     document.getElementById("paxPriceText").textContent = riders.length + " rider(s) × " + labels[serviceInput.value] +
       " · " + currency.format(base);
@@ -69,6 +78,7 @@
       riderCard(i, previous[i] || {})).join("");
     updateSummary();
   }
+  join.addEventListener("change", updateSummary);
   paxInput.addEventListener("change", render);
   container.addEventListener("input", updateSummary);
   container.addEventListener("change", updateSummary);
@@ -84,6 +94,11 @@
       return;
     }
     const riders = currentRiders();
+    if (join.checked && (riders.length !== 1 || riders[0].email !== document.getElementById("bookingEmail").value.trim().toLowerCase())) {
+      event.preventDefault();
+      message.textContent = "To join, check out one rider at a time and use the same receipt and student email.";
+      return;
+    }
     if (new Set(riders.map(r=>r.email)).size !== riders.length) {
       event.preventDefault();
       message.textContent = "Each rider needs a separate email address for student login.";

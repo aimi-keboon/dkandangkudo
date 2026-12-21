@@ -10,7 +10,8 @@ const DKK = Object.freeze({
   baseUrl: "https://dkandangkudo.com",
   ridingPrices: {"single":15000,"coach-5":67500,"coach-10":125000,"club-5":55000,"club-10":100000},
   rentalCents: 1500,
-  membershipCents: 5000,
+  membershipCents: 5000, // Existing monthly plans only.
+  annualCents: 6000,
   maxPax: 10,
   oneHourSlots: ["07:00","08:00","09:00","10:00","11:00","16:00","17:00","18:00"],
   // Existing LIVE Stripe subscription price for D'Kandang Kudo Stable Membership.
@@ -193,17 +194,13 @@ function parseRiding_(p) {
   });
   if(enrollment && new Set(sanitized.map(r=>r.email)).size!==pax)throw Error("Each rider needs a separate email.");
   const helmets=sanitized.filter(r=>r.helmet).length;
-  const totalCents=pax*unitCents*hours+helmets*DKK.rentalCents;
-  return {name,phone,email,pax,date:enrollment?"":date,service,hours,preferredTime:enrollment?"":preferredTime,enrollment,unitCents,riders:sanitized,helmets,
+  const annual=p.annual_consent==="annual-rm60-v1";
+  if(p.annual_consent&&!annual)throw Error("Review annual membership consent.");
+  if(annual && (!service.startsWith("club-") || pax!==1 || email.toLowerCase()!==sanitized[0].email))
+    throw Error("Annual membership requires one club package and matching rider and receipt emails.");
+  const totalCents=pax*unitCents*hours+helmets*DKK.rentalCents+(annual?DKK.annualCents:0);
+  return {name,phone,email,annual,pax,date:enrollment?"":date,service,hours,preferredTime:enrollment?"":preferredTime,enrollment,unitCents,riders:sanitized,helmets,
     totalCents,notes:String(p.notes||"").trim().slice(0,1500)};
-}
-function validateMembership_(p) {
-  const name=String(p.name||"").trim(),phone=String(p.phone||"").trim(),
-    email=String(p.email||"").trim(),exp=String(p.experience||"");
-  if(!name || name.length>120 || !validPhone_(phone) || !validEmail_(email) ||
-     !DKK.experiences.includes(exp) || p.subscription_ack!=="yes")
-    throw new Error("Please complete membership details and accept recurring billing.");
-  return {name,phone,email,experience:exp};
 }
 function addLine_(fields,index,name,amount,quantity) {
   fields["line_items["+index+"][price_data][currency]"]="myr";
@@ -211,10 +208,7 @@ function addLine_(fields,index,name,amount,quantity) {
   fields["line_items["+index+"][price_data][product_data][name]"]=name;
   fields["line_items["+index+"][quantity]"]=String(quantity);
 }
-function saveRiding_(order,session,id) {
-  const lock=LockService.getScriptLock();lock.waitLock(25000);
-  try {
-    const book=sheetBook_();
+function saveRiding_(order,session,id,book) {
     const main=book.getSheetByName(DKK.bookings),riders=book.getSheetByName(DKK.riders);
     if(!main||!riders)throw new Error("Run setupDkkCheckout first");
     const values=[new Date(),id,"Awaiting payment","Pending",safe_(order.name),safe_(order.phone),
@@ -226,19 +220,64 @@ function saveRiding_(order,session,id) {
     const riderRows=order.riders.map((r,i)=>[id,i+1,safe_(r.name),safe_(r.phone),r.weight,
       r.experience,r.helmet?"Yes":"No","No",safe_(r.email),""]);
     riders.getRange(riders.getLastRow()+1,1,riderRows.length,RIDER_HEADERS.length).setValues(riderRows);
+    if(order.annual){
+      const rider=order.riders[0];
+      book.getSheetByName(DKK.membership).appendRow([new Date(),id,"Awaiting payment","Pending",
+        safe_(rider.name),safe_(rider.phone),safe_(rider.email),rider.experience,60,"Annual",
+        "annual-rm60-v1",safe_(session.id),"","","","","",""]);
+    }
     SpreadsheetApp.flush();
-  } finally {lock.releaseLock();}
 }
-function saveMember_(data,session,id) {
-  const lock=LockService.getScriptLock();lock.waitLock(25000);
+function annualPlan_(sub,id){
+  const items=sub.items && sub.items.data;
+  if(!sub.metadata || sub.metadata.dkk_annual!==id || !items || items.length!==1)return false;
+  const price=items[0].price;
+  return items[0].quantity===1 && price && price.currency==="myr" && price.unit_amount===DKK.annualCents &&
+    price.recurring && price.recurring.interval==="year" && price.recurring.interval_count===1;
+}
+function preventDuplicate_(email,book){
+  for(const m of records_(book,DKK.membership,MEM_HEADERS.length)){
+    if(String(m[6]).trim().toLowerCase()!==email)continue;
+    if(/^sub_[A-Za-z0-9]+$/.test(m[13])){
+      const sub=stripe_("get","/subscriptions/"+m[13]);
+      if(["canceled","incomplete_expired"].includes(sub.status))continue;
+    }else if(/^cs_/.test(m[11])){
+      const old=stripe_("get","/checkout/sessions/"+encodeURIComponent(m[11]));
+      if(old.status==="expired")continue;
+    }else if(m[3]==="Expired")continue;
+    throw Error("An existing membership or checkout needs attention. If already a member, leave Join unchecked. For a pending checkout, finish it or wait for it to expire.");
+  }
+}
+function checkoutFields_(o,id){
+  const f={mode:o.annual?"subscription":"payment",customer_email:o.email,client_reference_id:id,
+    "metadata[booking_id]":id,success_url:portalUrl_(),cancel_url:DKK.baseUrl+"/booking.html?checkout=cancel"};
+  addLine_(f,0,RIDE_PRODUCTS[o.service],o.unitCents,o.pax);
+  if(o.helmets)addLine_(f,1,"Helmet rental (first visit)",DKK.rentalCents,o.helmets);
+  if(o.annual){
+    const n=o.helmets?2:1;
+    addLine_(f,n,"D'Kandang Kudo Club annual membership",DKK.annualCents,1);
+    f["line_items["+n+"][price_data][recurring][interval]"]="year";
+    f["subscription_data[metadata][dkk_annual]"]=id;
+    f["metadata[consent]"]="annual-rm60-v1";
+    f["payment_method_types[0]"]="card";
+    f.expires_at=String(Math.floor(Date.now()/1000)+2100);
+  }
+  return f;
+}
+function openCheckout_(o){
+  const book=sheetBook_();
+  const id=reference_(o.annual?"ANN":"RID");
+  if(o.annual)preventDuplicate_(o.riders[0].email,book);
+  else checkRate_(o,book);
+  const f=checkoutFields_(o,id);
+  const session=stripe_("post","/checkout/sessions",f);
+  assertCheckoutTotal_(session,{id,mode:f.mode,totalCents:o.totalCents});
   try {
-    const sheet=sheetBook_().getSheetByName(DKK.membership);
-    if(!sheet)throw new Error("Run setupDkkCheckout first");
-    sheet.appendRow([new Date(),id,"Awaiting payment","Pending",safe_(data.name),
-      safe_(data.phone),safe_(data.email),data.experience,50,"Monthly","membership-registration",
-      safe_(session.id),"","","","","",""]);
-    SpreadsheetApp.flush();
-  } finally {lock.releaseLock();}
+    if(o.annual)saveRiding_(o,session,id,book);
+    else locked_(()=>saveRiding_(o,session,id,book));
+  } catch(err){expire_(session.id);throw err;}
+  const terms=o.annual?" Includes RM60 today and RM60 automatically each year until cancelled. Only membership renews. Call +60 19-258 4291 to cancel.":"";
+  return page_("Booking "+id+" · RM"+(o.totalCents/100).toFixed(2)+" today."+terms+" After payment, sign in with your rider email to choose a time.",session.url);
 }
 // A group purchase has a single rate. Verify every rider independently.
 function checkRate_(order,book) {
@@ -250,7 +289,7 @@ function checkRate_(order,book) {
          !/^sub_[A-Za-z0-9]+$/.test(m[13]))return false;
       const sub=stripe_("get","/subscriptions/"+m[13]+"?expand%5B%5D=latest_invoice");
       return sub.status==="active" && sub.latest_invoice && sub.latest_invoice.status==="paid" &&
-        sub.items.data.some(item=>item.price.id===DKK.membershipPriceId);
+        (m[9]==="Annual"?annualPlan_(sub,m[1]):sub.items.data.some(item=>item.price.id===DKK.membershipPriceId));
     });
     return active===club;
   });
@@ -272,53 +311,8 @@ function doPost(e) {
       if(Number(p.calculated_total)*100!==o.totalCents)
         return page_("Prices have changed. Refresh the booking form and review the new total before paying.",null);
       rateLimit_(o.email,o.phone);
-      checkRate_(o,sheetBook_());
-      const id=reference_("RID");
-      const f={
-        mode:"payment",customer_email:o.email,"client_reference_id":id,
-        "metadata[booking_id]":id,
-        success_url:portalUrl_(),
-        cancel_url:DKK.baseUrl+"/booking.html?checkout=cancel"
-      };
-      addLine_(f,0,RIDE_PRODUCTS[o.service],o.unitCents,o.pax);
-      if(o.helmets)addLine_(f,1,"Helmet rental (first visit)",DKK.rentalCents,o.helmets);
-      const session=stripe_("post","/checkout/sessions",f);
-      // Never send a rider to checkout if Stripe's total differs from our server calculation.
-      // Existing static Payment Links cannot satisfy this check.
-      assertCheckoutTotal_(session, {
-        id: id, mode: "payment", totalCents: o.totalCents
-      });
-      try { saveRiding_(o,session,id); }
-      catch(err) { expire_(session.id);throw err; }
-      return page_("Booking "+id+" recorded. Continue to secure Stripe payment (RM"+(o.totalCents/100).toFixed(2)+"). After payment, sign in to choose a time. Each rider signs in with their own email.",session.url);
-    }
-    if(source==="membership-registration") {
-       return page_("New memberships are no longer offered. Please contact the stable about an existing membership.",null);
-     }
-     if(false && source==="membership-registration") {
-      const m=validateMembership_(p);rateLimit_(m.email,m.phone);
-      const priceId=DKK.membershipPriceId;
-      if(!/^price_[A-Za-z0-9]+$/.test(priceId))throw new Error("Subscription price is not configured.");
-      const price=stripe_("get","/prices/"+encodeURIComponent(priceId));
-      if(!price.livemode||!price.active||price.currency!=="myr"||price.unit_amount!==DKK.membershipCents||
-          !price.recurring||price.recurring.interval!=="month"||price.recurring.interval_count!==1)
-        throw new Error("The Stripe membership price must be recurring RM50/month.");
-      const id=reference_("MEM");
-      const f={
-        mode:"subscription",customer_email:m.email,"client_reference_id":id,
-        "metadata[registration_id]":id,
-        "subscription_data[metadata][registration_id]":id,
-        "line_items[0][price]":priceId,"line_items[0][quantity]":"1",
-        success_url:DKK.baseUrl+"/membership.html?checkout=success&ref="+encodeURIComponent(id),
-        cancel_url:DKK.baseUrl+"/membership.html?checkout=cancel"
-      };
-      const session=stripe_("post","/checkout/sessions",f);
-      // Membership is a fixed RM50 monthly subscription; verify its initial total.
-      assertCheckoutTotal_(session, {
-        id: id, mode: "subscription", totalCents: DKK.membershipCents
-      });
-      try {saveMember_(m,session,id);} catch(err){expire_(session.id);throw err;}
-      return page_("Registration "+id+" saved. Continue to secure Stripe to start your RM50/month subscription.",session.url);
+      // Serialize duplicate check and registration for each new subscription.
+      return o.annual?locked_(()=>openCheckout_(o)):openCheckout_(o);
     }
     return page_("Unrecognised request.",null);
   } catch(err) {
@@ -438,6 +432,7 @@ function rideDetails_(row, riders, zone) {
   const common = ["D’Kandang Kudo Stable", "Booking reference: "+id, "Payment received: "+money(row[9]),
     purchase ? "Each rider can sign in with their own student email to choose a time.\n"+portalUrl_() : "Requested ride: "+slot, "Location: "+RIDE_LOCATION, "https://share.google/4D2YEM4XT6NJR5cBn",
     "", product+" · "+row[7]+" rider(s) × "+money(row[8]),
+    purchase && id.startsWith("DKK-ANN-")?"Includes RM60 membership today. Only membership renews at RM60/year until cancelled. Call +60 19-258 4291 before renewal to cancel.":"",
     "First-visit rentals: "+row[19]+" helmet(s)"+(row[20]?", "+row[20]+" pair(s) of boots":"")+" · "+money(row[21]),
     "Booking contact: "+clean(row[4])+" · "+clean(row[5])+" · "+contact, "", "Riders"];
   const body = admin => common.concat(riders.map(r => {
@@ -538,11 +533,15 @@ function syncOutrides_(sheet) {
       const session=stripe_("get","/checkout/sessions/"+encodeURIComponent(sessionId));
       const expected=Math.round(Number(row[9])*100);
       if(session.client_reference_id!==id||session.currency!=="myr"||
-        session.amount_total!==expected||session.mode!=="payment") {
+        session.amount_total!==expected||session.mode!==(id.startsWith("DKK-ANN-")?"subscription":"payment")) {
         sheet.getRange(i+2,4).setValue("Review");continue;
       }
       let status="Pending",booking="Awaiting payment";
       if(session.status==="complete"&&session.payment_status==="paid") {
+        if(id.startsWith("DKK-ANN-")){
+          const sub=session.subscription && stripe_("get","/subscriptions/"+encodeURIComponent(session.subscription));
+          if(!sub || !annualPlan_(sub,id)){sheet.getRange(i+2,4).setValue("Review");continue;}
+        }
         status="Paid";booking="Awaiting stable confirmation";
         if(["student-package","riding-booking"].includes(row[14])){
           const pending=["Pending","Pending","Pending"];
@@ -572,15 +571,23 @@ function syncOutrides_(sheet) {
 function syncMemberships_(sheet) {
   if(!sheet||sheet.getLastRow()<2)return;
   const rows=sheet.getRange(2,1,sheet.getLastRow()-1,MEM_HEADERS.length).getValues();
-  let processed=0;
-  for(let i=rows.length-1;i>=0&&processed<40;i--){
+  // Rotate through older subscriptions too, so renewals cannot be starved by new rows.
+  const cursor=Number(props_().getProperty("DKK_MEMBER_CURSOR")||0)%rows.length;
+  const count=Math.min(rows.length,40);
+  props_().setProperty("DKK_MEMBER_CURSOR",String((cursor+count)%rows.length));
+  const totals=new Map(records_(sheet.getParent(),DKK.bookings,OUT_HEADERS.length)
+    .filter(o=>String(o[1]).startsWith("DKK-ANN-")).map(o=>[o[1],Math.round(Number(o[9])*100)]));
+  for(let offset=0;offset<count;offset++){
+    const i=rows.length-1-((cursor+offset)%rows.length);
     const r=rows[i],id=String(r[1]),sessionId=String(r[11]||"");
+    const annual=r[9]==="Annual";
+    if(r[3]==="Expired")continue;
     if(!/^cs_(test_)?[A-Za-z0-9_]+$/.test(sessionId))continue;
-    processed++;
+
     try {
       const session=stripe_("get","/checkout/sessions/"+encodeURIComponent(sessionId));
       if(session.client_reference_id!==id||session.mode!=="subscription"||
-         session.currency!=="myr"||session.amount_total!==DKK.membershipCents) {
+         session.currency!=="myr"||session.amount_total!==(annual?totals.get(id):DKK.membershipCents)) {
         sheet.getRange(i+2,4).setValue("Review");continue;
       }
       if(session.customer)sheet.getRange(i+2,13).setValue(safe_(session.customer));
@@ -589,13 +596,16 @@ function syncMemberships_(sheet) {
       let status="Pending",memberStatus="Awaiting payment",subStatus="",invoiceId="";
       if(subId&&/^sub_[A-Za-z0-9]+$/.test(subId)){
         const sub=stripe_("get","/subscriptions/"+encodeURIComponent(subId));
+        if(annual && (!annualPlan_(sub,id)||session.status!=="complete"||session.payment_status!=="paid")){
+          sheet.getRange(i+2,4).setValue("Review");continue;
+        }
         subStatus=String(sub.status||"");
         invoiceId=typeof sub.latest_invoice==="string"?sub.latest_invoice:
           sub.latest_invoice&&sub.latest_invoice.id||"";
         let invoicePaid=false;
         if(invoiceId){
           const invoice=stripe_("get","/invoices/"+encodeURIComponent(invoiceId));
-          invoicePaid=invoice.paid===true&&invoice.status==="paid";
+          invoicePaid=invoice.status==="paid";
         }
         if(subStatus==="active"&&invoicePaid){
           status="Paid";memberStatus="Active";
@@ -622,7 +632,7 @@ function syncMemberships_(sheet) {
       sheet.getRange(i+2,18).setValue(safe_(subStatus));
       if(status==="Paid"&&previous!=="Paid"){
         sheet.getRange(i+2,16).setValue(new Date());
-        notifyPaid_(String(r[6]),id,"Your RM50/month membership payment is verified. Your subscription is active.");
+        notifyPaid_(String(r[6]),id,annual?"Club membership is active. Membership renews automatically at RM60 per year until cancelled. Call +60 19-258 4291 before renewal to cancel.":"Your RM50/month membership payment is verified. Your subscription is active.");
       }
     }catch(err){console.warn("Membership sync error "+id+": "+err.message);}
   }
