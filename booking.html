@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Book Horse Riding Lessons | D'Kandang Kudo</title>
-  <meta name="description" content="Horse riding at D’Kandang Kudo. Single classes at RM135 and 5- or 10-class coaching packages with club member rates.">
+  <meta name="description" content="Horse riding at D’Kandang Kudo. Single classes at RM150 and 5- or 10-class coaching packages with club member rates.">
   <link rel="stylesheet" href="styles.css?v=coaching">
 </head>
 <body>
@@ -20,18 +20,18 @@
     <form class="form booking-form" id="publicBookingForm" method="POST" action="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec">
       <div class="flowerpot-wrap" aria-hidden="true"><label for="companyWebsite">Company website</label><input id="companyWebsite" name="flowerpot" type="text" tabindex="-1" autocomplete="off"></div>
       <input type="hidden" name="source" value="student-package">
-      <input type="hidden" id="calculatedTotal" name="calculated_total" value="135">
+      <input type="hidden" id="calculatedTotal" name="calculated_total" value="150">
       <input type="hidden" id="ridersJson" name="riders_json" value="">
       <div><label for="service">Riding option</label>
         <select id="service" name="service" required>
           <optgroup label="Non-member">
-            <option value="single">Single class · RM135</option>
-            <option value="coach-5">5 classes · RM600</option>
-            <option value="coach-10">10 classes · RM1,100</option>
+            <option value="single">Single class · RM150</option>
+            <option value="coach-5">5 classes · RM675</option>
+            <option value="coach-10">10 classes · RM1,250</option>
           </optgroup>
           <optgroup label="Club member">
-            <option value="club-5">Club · 5 classes · RM475</option>
-            <option value="club-10">Club · 10 classes · RM850</option>
+            <option value="club-5">Club · 5 classes · RM550</option>
+            <option value="club-10">Club · 10 classes · RM1,000</option>
           </optgroup>
         </select>
         <p class="small">Coaching packages never expire. For club rates, use each rider’s active membership email. Book members and non-members separately.</p>
@@ -45,13 +45,13 @@
       <p class="small">One-hour rides from 7 am to noon and 4 pm to 7 pm, Tuesday to Sunday (Malaysia time). Up to three riders can book each hour.</p>
       <div><label for="bookingNotes">Notes <span class="small">(optional)</span></label><textarea id="bookingNotes" name="notes" maxlength="1500" placeholder="Anything we should know about your ride?"></textarea></div>
       <label class="check-row"><input id="timingAck" name="timing_ack" type="checkbox" value="yes" required><span>I checked each rider’s email. Each rider will choose a time after payment and wait for stable confirmation.</span></label>
-      <div class="booking-summary" id="bookingSummary" aria-live="polite"><div><span class="small">RIDING OPTION + OPTIONAL RENTALS</span><strong id="bookingTotal">RM135 total</strong><span class="small" id="paxPriceText">1 rider × RM135</span><span class="small" id="rentalPriceText">Rentals: RM0</span><span class="small" id="selectedSessionText">Choose your time after payment.</span></div></div>
+      <div class="booking-summary" id="bookingSummary" aria-live="polite"><div><span class="small">RIDING OPTION + OPTIONAL RENTALS</span><strong id="bookingTotal">RM150 total</strong><span class="small" id="paxPriceText">1 rider × RM150</span><span class="small" id="rentalPriceText">Rentals: RM0</span><span class="small" id="selectedSessionText">Choose your time after payment.</span></div></div>
       <button class="btn btn-primary booking-submit" type="submit">Review Booking &amp; Continue to Stripe</button>
       <p class="small">Our payment service independently recalculates the price. Every selected riding slot is one hour and remains subject to stable confirmation.</p>
       <p id="bookingMessage" class="form-message" role="status" aria-live="polite"></p>
     </form>
   </div></div></section></main>
   <footer><div class="container">© <span id="year"></span> D'Kandang Kudo Stable · Kampung Jimah Baru, Negeri Sembilan · <a href="tel:+60192584291">+60 19-258 4291</a></div></footer>
-  <script src="script.js"></script><script src="booking.js?v=coaching1"></script>
+  <script src="script.js"></script><script src="booking.js?v=coaching2"></script>
 </body>
 </html>

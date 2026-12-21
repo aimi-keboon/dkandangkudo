@@ -8,7 +8,7 @@ const DKK = Object.freeze({
   membership: "Membership Registrations",
   riders: "Outride Riders",
   baseUrl: "https://dkandangkudo.com",
-  ridingPrices: {"single":13500,"coach-5":60000,"coach-10":110000,"club-5":47500,"club-10":85000},
+  ridingPrices: {"single":15000,"coach-5":67500,"coach-10":125000,"club-5":55000,"club-10":100000},
   rentalCents: 1500,
   membershipCents: 5000,
   maxPax: 10,
@@ -269,6 +269,8 @@ function doPost(e) {
         return page_("Pricing has changed. Refresh the booking form to see the current options.",null);
       if(!sheetBook_().getSheetByName(LESSONS_))throw new Error("Student booking setup is incomplete.");
       const o=parseRiding_(p);
+      if(Number(p.calculated_total)*100!==o.totalCents)
+        return page_("Prices have changed. Refresh the booking form and review the new total before paying.",null);
       rateLimit_(o.email,o.phone);
       checkRate_(o,sheetBook_());
       const id=reference_("RID");

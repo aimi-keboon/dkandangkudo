@@ -126,7 +126,7 @@ const purchase={source:"student-package",name:"Parent",phone:example.phone,email
 const checkout=second=>ctx.parseRiding_({...purchase,riders_json:JSON.stringify([example,{...example,email:second}])});
 assert.throws(()=>checkout("ONE@example.org"),/separate email/);
 assert.throws(()=>checkout(""),/login email/);
-assert.equal(checkout("two@example.org").totalCents,120000);
+assert.equal(checkout("two@example.org").totalCents,135000);
 assert.equal(checkout("two@example.org").date,"");
 const portal=vm.runInContext("PORTAL_HTML_",ctx);
 new vm.Script(portal.split("<script>")[1].split("</script>")[0]);
@@ -134,7 +134,7 @@ console.log("Group checkout and portal syntax checks passed");
 
 const makeOrder=(service,extra={})=>ctx.parseRiding_({...purchase,service,pax:1,calculated_total:1,
   riders_json:JSON.stringify([{...example,...extra}])});
-for(const [sku,price] of Object.entries({"single":135,"coach-5":600,"coach-10":1100,"club-5":475,"club-10":850})){
+for(const [sku,price] of Object.entries({"single":150,"coach-5":675,"coach-10":1250,"club-5":550,"club-10":1000})){
   assert.equal(makeOrder(sku).totalCents,price*100);
   assert.equal(makeOrder(sku,{helmet:true}).totalCents,(price+15)*100);
 }

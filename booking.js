@@ -5,7 +5,7 @@
 
   const paxInput = document.getElementById("pax");
   const serviceInput = document.getElementById("service");
-  const prices = {"single":135,"coach-5":600,"coach-10":1100,"club-5":475,"club-10":850};
+  const prices = {"single":150,"coach-5":675,"coach-10":1250,"club-5":550,"club-10":1000};
   const labels = {"single":"Single class","coach-5":"5 classes","coach-10":"10 classes","club-5":"Club · 5 classes","club-10":"Club · 10 classes"};
   const container = document.getElementById("ridersContainer");
   const riderJsonInput = document.getElementById("ridersJson");

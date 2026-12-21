@@ -1,9 +1,9 @@
 D'KANDANG KUDO STABLE — RIDING SERVICES WEBSITE
 
 CURRENT OFFERINGS (PER RIDER)
-- Non-member single class RM135. Club members use packages only.
-- 5 classes RM600 or RM475 for club members.
-- 10 classes RM1,100 or RM850 for club members.
+- Non-member single class RM150. Club members use packages only.
+- 5 classes RM675 or RM550 for club members.
+- 10 classes RM1,250 or RM1,000 for club members.
 - Unused coaching credits never expire.
 - Optional first-visit helmet RM15 per rider. Bring your own boots.
 
