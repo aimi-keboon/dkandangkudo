@@ -8,7 +8,7 @@ const DKK = Object.freeze({
   membership: "Membership Registrations",
   riders: "Outride Riders",
   baseUrl: "https://dkandangkudo.com",
-  ridingPrices: {"lesson-trial":7500,"lesson-5":45000,"lesson-10":85000,"paddock-hour":10000},
+  ridingPrices: {"single":13500,"coach-5":60000,"coach-10":110000,"club-5":47500,"club-10":85000},
   rentalCents: 1500,
   membershipCents: 5000,
   maxPax: 10,
@@ -172,7 +172,7 @@ function parseRiding_(p) {
     !Number.isInteger(pax) || pax<1 || pax>DKK.maxPax ||
     !Object.prototype.hasOwnProperty.call(DKK.ridingPrices,service) ||
     (!enrollment && (!DKK.oneHourSlots.includes(preferredTime) || !validRideDate_(date))) || p.timing_ack!=="yes")
-    throw new Error("Please check the booking contact, date, session, and rider count.");
+    throw new Error("Please check the booking contact, riding option and rider count.");
   const json=String(p.riders_json||"");
   if(json.length>18000)throw new Error("Too much rider information.");
   let riders;
@@ -184,19 +184,17 @@ function parseRiding_(p) {
     const weight=Number(r.weight),experience=String(r.experience||"");
     if(!riderName || riderName.length>120 || !validPhone_(mobile) ||
        !Number.isFinite(weight) || weight<20 || weight>250 ||
-       !DKK.experiences.includes(experience) || typeof r.helmet!=="boolean" ||
-       typeof r.boots!=="boolean")
+       !DKK.experiences.includes(experience) || typeof r.helmet!=="boolean" || r.boots===true)
       throw new Error("Please complete name, mobile, weight, experience and rentals for rider "+(i+1)+".");
     const login=String(r.email||"").trim().toLowerCase();
     if(enrollment && (!singleAddress_(login)||login.length>254))
       throw Error("Enter a login email for every rider. Refresh the booking form if needed.");
-    return {name:riderName,email:login,phone:mobile,weight,experience,helmet:r.helmet,boots:r.boots};
+    return {name:riderName,email:login,phone:mobile,weight,experience,helmet:r.helmet};
   });
   if(enrollment && new Set(sanitized.map(r=>r.email)).size!==pax)throw Error("Each rider needs a separate email.");
   const helmets=sanitized.filter(r=>r.helmet).length;
-  const boots=sanitized.filter(r=>r.boots).length;
-  const totalCents=pax*unitCents*hours+(helmets+boots)*DKK.rentalCents;
-  return {name,phone,email,pax,date:enrollment?"":date,service,hours,preferredTime:enrollment?"":preferredTime,enrollment,unitCents,riders:sanitized,helmets,boots,
+  const totalCents=pax*unitCents*hours+helmets*DKK.rentalCents;
+  return {name,phone,email,pax,date:enrollment?"":date,service,hours,preferredTime:enrollment?"":preferredTime,enrollment,unitCents,riders:sanitized,helmets,
     totalCents,notes:String(p.notes||"").trim().slice(0,1500)};
 }
 function validateMembership_(p) {
@@ -222,11 +220,11 @@ function saveRiding_(order,session,id) {
     const values=[new Date(),id,"Awaiting payment","Pending",safe_(order.name),safe_(order.phone),
       safe_(order.email),order.pax,order.unitCents/100,order.totalCents/100,order.date,order.preferredTime,
       safe_(order.notes),"Yes",order.enrollment?"student-package":"riding-booking",safe_(session.id),"","","",
-      order.helmets,order.boots,(order.helmets+order.boots)*15,
+      order.helmets,0,order.helmets*DKK.rentalCents/100,
       safe_(order.service),order.hours,safe_(order.preferredTime)];
     main.appendRow(values);
     const riderRows=order.riders.map((r,i)=>[id,i+1,safe_(r.name),safe_(r.phone),r.weight,
-      r.experience,r.helmet?"Yes":"No",r.boots?"Yes":"No",safe_(r.email),""]);
+      r.experience,r.helmet?"Yes":"No","No",safe_(r.email),""]);
     riders.getRange(riders.getLastRow()+1,1,riderRows.length,RIDER_HEADERS.length).setValues(riderRows);
     SpreadsheetApp.flush();
   } finally {lock.releaseLock();}
@@ -242,6 +240,23 @@ function saveMember_(data,session,id) {
     SpreadsheetApp.flush();
   } finally {lock.releaseLock();}
 }
+// A group purchase has a single rate. Verify every rider independently.
+function checkRate_(order,book) {
+  const club=order.service.startsWith("club-");
+  const memberships=records_(book,DKK.membership,MEM_HEADERS.length);
+  const matches=order.riders.every(rider=>{
+    const active=memberships.some(m=>{
+      if(String(m[6]).trim().toLowerCase()!==rider.email || m[2]!=="Active" || m[3]!=="Paid" ||
+         !/^sub_[A-Za-z0-9]+$/.test(m[13]))return false;
+      const sub=stripe_("get","/subscriptions/"+m[13]+"?expand%5B%5D=latest_invoice");
+      return sub.status==="active" && sub.latest_invoice && sub.latest_invoice.status==="paid" &&
+        sub.items.data.some(item=>item.price.id===DKK.membershipPriceId);
+    });
+    return active===club;
+  });
+  if(!matches)throw Error("Check the rider emails and rate. Active club members use club packages only. Book other riders separately.");
+}
+
 function doPost(e) {
   try {
     const p=e&&e.parameter||{};
@@ -250,15 +265,12 @@ function doPost(e) {
       return page_("Secure checkout is not enabled yet. Please contact the stable.",null);
     const source=String(p.source||"");
     if(source==="riding-booking" || source==="student-package") {
-      // Old cached forms can still pay, but no date is reserved until sign-in.
-      if(source==="riding-booking" && Number(p.pax)===1){
-        const legacy=JSON.parse(p.riders_json||"[]");
-        if(legacy.length===1){legacy[0].email=p.email;p.riders_json=JSON.stringify(legacy);}
-      }
-      p.source="student-package";
+      if(source!=="student-package" || !Object.prototype.hasOwnProperty.call(DKK.ridingPrices,p.service))
+        return page_("Pricing has changed. Refresh the booking form to see the current options.",null);
       if(!sheetBook_().getSheetByName(LESSONS_))throw new Error("Student booking setup is incomplete.");
       const o=parseRiding_(p);
       rateLimit_(o.email,o.phone);
+      checkRate_(o,sheetBook_());
       const id=reference_("RID");
       const f={
         mode:"payment",customer_email:o.email,"client_reference_id":id,
@@ -266,12 +278,8 @@ function doPost(e) {
         success_url:portalUrl_(),
         cancel_url:DKK.baseUrl+"/booking.html?checkout=cancel"
       };
-      const productNames={"lesson-trial":"Trial class (1 session)","lesson-5":"Horse riding lessons (5 sessions)",
-         "lesson-10":"Horse riding lessons (10 sessions)","paddock-hour":"Paddock riding (hourly)"};
-       addLine_(f,0,productNames[o.service],o.unitCents,o.pax*o.hours);
-      let item=1;
-      if(o.helmets)addLine_(f,item++,"Helmet rental",DKK.rentalCents,o.helmets);
-      if(o.boots)addLine_(f,item++,"Boots rental",DKK.rentalCents,o.boots);
+      addLine_(f,0,RIDE_PRODUCTS[o.service],o.unitCents,o.pax);
+      if(o.helmets)addLine_(f,1,"Helmet rental (first visit)",DKK.rentalCents,o.helmets);
       const session=stripe_("post","/checkout/sessions",f);
       // Never send a rider to checkout if Stripe's total differs from our server calculation.
       // Existing static Payment Links cannot satisfy this check.
@@ -280,7 +288,7 @@ function doPost(e) {
       });
       try { saveRiding_(o,session,id); }
       catch(err) { expire_(session.id);throw err; }
-      return page_("Booking "+id+" recorded. Continue to secure Stripe payment (RM"+(o.totalCents/100).toFixed(2)+"). After payment, sign in to choose a time. Any previously selected date is not reserved.",session.url);
+      return page_("Booking "+id+" recorded. Continue to secure Stripe payment (RM"+(o.totalCents/100).toFixed(2)+"). After payment, sign in to choose a time. Each rider signs in with their own email.",session.url);
     }
     if(source==="membership-registration") {
        return page_("New memberships are no longer offered. Please contact the stable about an existing membership.",null);
@@ -378,7 +386,10 @@ function syncDkkPayments(e) {
 
 const RIDE_ZONE = "Asia/Kuala_Lumpur";
 const RIDE_LOCATION = "D'Kandang Kudo Stable, Lot 2947, Kampung Jimah Baru, 71950 Siliau, Negeri Sembilan";
-const RIDE_PRODUCTS = {"lesson-trial":"Trial class (1 session)","lesson-5":"5 riding lessons",
+// Retired SKUs stay readable for paid bookings. Only ridingPrices accepts new orders.
+const RIDE_PRODUCTS = {"single":"Single class","coach-5":"5-class coaching package",
+  "coach-10":"10-class coaching package","club-5":"Club · 5-class coaching package",
+  "club-10":"Club · 10-class coaching package","lesson-trial":"Trial class (1 session)","lesson-5":"5 riding lessons",
   "lesson-10":"10 riding lessons","paddock-hour":"Paddock riding (1 hour)"};
 
 function rideAdmin_() {
@@ -425,7 +436,7 @@ function rideDetails_(row, riders, zone) {
   const common = ["D’Kandang Kudo Stable", "Booking reference: "+id, "Payment received: "+money(row[9]),
     purchase ? "Each rider can sign in with their own student email to choose a time.\n"+portalUrl_() : "Requested ride: "+slot, "Location: "+RIDE_LOCATION, "https://share.google/4D2YEM4XT6NJR5cBn",
     "", product+" · "+row[7]+" rider(s) × "+money(row[8]),
-    "First-visit rentals: "+row[19]+" helmet(s), "+row[20]+" pair(s) of boots · "+money(row[21]),
+    "First-visit rentals: "+row[19]+" helmet(s)"+(row[20]?", "+row[20]+" pair(s) of boots":"")+" · "+money(row[21]),
     "Booking contact: "+clean(row[4])+" · "+clean(row[5])+" · "+contact, "", "Riders"];
   const body = admin => common.concat(riders.map(r => {
     const gear = [r[6]==="Yes"?"helmet":"",r[7]==="Yes"?"boots":""].filter(Boolean);
@@ -435,6 +446,7 @@ function rideDetails_(row, riders, zone) {
     purchase ? "No time has been reserved yet." : admin ? "Please review availability, rider suitability and weather before confirming the slot." :
       "Your payment is confirmed. Please wait for the stable to confirm your requested slot before travelling.",
     row[14]==="student-package" ? "Package size: "+CREDITS_[row[22]]+" session(s) per rider." : "",
+    MONTHS_[row[22]]?"Valid for "+MONTHS_[row[22]]+" months from each rider’s first lesson.":"",
     "Stable phone: +60 19-258 4291"]).join("\n");
   return {id,contact,product,start,end,clientBody:body(false),adminBody:body(true),pax:row[7]};
 }
@@ -640,11 +652,11 @@ function testDkkBookingValidation() {
       date:date,service:service,hours:"1",
       preferred_time:"10:00",timing_ack:"yes",
       riders_json:JSON.stringify([
-        {name:"Rider A",phone:"+60111111111",weight:65,experience:"Beginner",helmet:true,boots:false},
-        {name:"Rider B",phone:"+60122222222",weight:72,experience:"Intermediate",helmet:false,boots:true}
+        {name:"Rider A",phone:"+60111111111",weight:65,experience:"Beginner",helmet:true},
+        {name:"Rider B",phone:"+60122222222",weight:72,experience:"Intermediate",helmet:false}
       ])};
     const order=parseRiding_(p);
-    const expected=2*DKK.ridingPrices[service]+3000;
+    const expected=2*DKK.ridingPrices[service]+1500;
     if(order.totalCents!==expected)throw new Error("Pricing mismatch for "+service);
   }
   const old={name:"Test",phone:"+60111111111",email:"test@example.com",pax:"1",
@@ -653,7 +665,7 @@ function testDkkBookingValidation() {
   try{parseRiding_(old);}catch(e){rejected=true;}
   if(!rejected)throw new Error("Retired outride accepted");
   const invalidSlot={name:"Test",phone:"+60111111111",email:"test@example.com",pax:"1",
-    date:date,service:"paddock-hour",preferred_time:"12:00",timing_ack:"yes",riders_json:"[]"};
+    date:date,service:"single",preferred_time:"12:00",timing_ack:"yes",riders_json:"[]"};
   let blocked=false;
   try{parseRiding_(invalidSlot);}catch(e){blocked=true;}
   if(!blocked)throw new Error("Out-of-hours booking accepted");
@@ -662,7 +674,8 @@ function testDkkBookingValidation() {
 
 
 // Paid orders are the account and credit ledger. No independent signup or balance edits.
-const CREDITS_={"lesson-trial":1,"lesson-5":5,"lesson-10":10,"paddock-hour":1};
+const MONTHS_={"coach-5":2,"club-5":2,"coach-10":4,"club-10":4};
+const CREDITS_={"single":1,"coach-5":5,"club-5":5,"coach-10":10,"club-10":10,"lesson-trial":1,"lesson-5":5,"lesson-10":10,"paddock-hour":1};
 const LESSONS_="Riding Sessions";
 const LESSON_HEADERS_=["Session ID","Booking ID","Start","Status","Event ID","Student Email Sent","Admin Email Sent","Student Email","Rider Number"];
 function portalUrl_(){return "https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec";}
@@ -738,6 +751,19 @@ function studentSignIn(email,pin){
   });
 }
 function studentLogout(token){CacheService.getScriptCache().remove("login"+String(token));}
+// Malaysia date strings sort chronologically. Clamp month-end anniversaries.
+function through_(first,months){
+  const [y,m,d]=first.split("-").map(Number);
+  const last=new Date(Date.UTC(y,m+months,0));
+  last.setUTCDate(Math.min(d,last.getUTCDate()));
+  return last.toISOString().slice(0,10);
+}
+function fitsPackage_(plan,day){
+  if(!plan.months||!plan.booked.length)return true;
+  const first=plan.booked[0].start.slice(0,10);
+  const last=plan.booked[plan.booked.length-1].start.slice(0,10);
+  return day<first ? last<=through_(day,plan.months) : day<=plan.until;
+}
 function account_(token){
   if(typeof token!=="string"||token.length!==72)throw Error("Please sign in again.");
   const email=CacheService.getScriptCache().get("login"+token);
@@ -749,7 +775,10 @@ function account_(token){
     const booked=sessions.filter(s=>s[1]===r[1]&&s[8]===number).map(s=>({
       start:Utilities.formatDate(s[2],RIDE_ZONE,"yyyy-MM-dd HH:mm"),status:String(s[3])
     })).sort((a,b)=>a.start.localeCompare(b.start));
-    return {id:String(r[1]),label:RIDE_PRODUCTS[r[22]],booked,left:Math.max(0,CREDITS_[r[22]]-booked.length)};
+    const months=MONTHS_[r[22]]||0;
+    const until=months&&booked.length?through_(booked[0].start.slice(0,10),months):"";
+    const expired=until && until<Utilities.formatDate(new Date(),RIDE_ZONE,"yyyy-MM-dd");
+    return {months,until,id:String(r[1]),label:RIDE_PRODUCTS[r[22]],booked,left:expired?0:Math.max(0,CREDITS_[r[22]]-booked.length)};
   });
   return {book,orders,plans,sessions,email};
 }
@@ -778,6 +807,7 @@ function studentMonth(token,month){
     days[day]=day<today||rideStart_(day,"12:00").getUTCDay()===1?[]:
       DKK.oneHourSlots.filter(time=>free_(rideStart_(day,time),events,a.sessions,a.email));
   }
+  a.plans.forEach(plan=>plan.blocked=Object.keys(days).filter(day=>!fitsPackage_(plan,day)));
   return {plans:a.plans,month,today,days};
 }
 function studentBook(token,id,day,time){
@@ -785,6 +815,7 @@ function studentBook(token,id,day,time){
     const a=account_(token),plan=a.plans.find(p=>p.id===id);
     if(!plan||!plan.left)throw Error("No sessions remaining on this package.");
     if(typeof day!=="string"||!validRideDate_(day)||!DKK.oneHourSlots.includes(time))throw Error("Invalid date or time.");
+    if(!fitsPackage_(plan,day))throw Error("Choose a date within your package validity period.");
     const start=rideStart_(day,time);
     const events=rideCalendar_().getEvents(start,new Date(+start+3600000));
     if(!free_(start,events,a.sessions,a.email))throw Error("That hour is unavailable. Refresh the calendar.");
@@ -948,11 +979,14 @@ async function loadMonth(month){
   selectDay(data.days[day]?.length?day:Object.keys(data.days).find(k=>data.days[k].length)||'');
 }
 function selectDay(key){
-  day=key;
+  const current=data.plans.find(p=>p.id===el('plan').value);
+  const usable=k=>current.left && data.days[k]?.length && !current.blocked.includes(k);
+  document.querySelectorAll('#days button').forEach(b=>b.disabled=!usable(b.dataset.day));
+  day=key=usable(key)?key:Object.keys(data.days).find(usable)||'';
   document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===key)));
   const p=data.plans.find(p=>p.id===el('plan').value);
-  el('balance').textContent=p.id+' · '+p.left+' session(s) left';
-  el('when').textContent=!p.left?'No sessions left on this package':key?fmt(key,{dateStyle:'full'}):'No openings this month';
+  el('balance').textContent=p.id+' · '+p.left+' session(s) left'+(p.until?' · Valid through '+fmt(p.until,{dateStyle:'medium'}):p.months?' · '+p.months+' months from first lesson':'');
+  el('when').textContent=p.until&&p.until<data.today?'Package expired':!p.left?'No sessions left on this package':key?fmt(key,{dateStyle:'full'}):'No openings this month';
   el('hour').replaceChildren(new Option('Choose an hour',''),...(data.days[key]||[]).map(t=>new Option(range(t),t)));
   el('hour').disabled=el('book').disabled=!key||!p.left;
 }

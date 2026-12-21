@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Book Horse Riding Lessons or Paddock Riding | D'Kandang Kudo</title>
-  <meta name="description" content="Book trial riding classes at RM75 each (maximum 2 per rider), 5 lessons at RM450, 10 lessons at RM850, or paddock riding at RM100/hour. Optional helmet and boots rentals.">
-  <link rel="stylesheet" href="styles.css">
+  <title>Book Horse Riding Lessons | D'Kandang Kudo</title>
+  <meta name="description" content="Horse riding at D’Kandang Kudo. Single classes at RM135 and 5- or 10-class coaching packages with club member rates.">
+  <link rel="stylesheet" href="styles.css?v=coaching">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -14,39 +14,44 @@
     <div class="nav-links"><a href="index.html">Home</a><a href="index.html#lessons">Lessons &amp; pricing</a><a class="btn btn-primary" href="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec">Student login</a></div>
   </div></nav>
   <main id="main-content"><section class="section" id="booking"><div class="container booking-layout"><div>
-    <p class="section-kicker">Riding lessons &amp; paddock</p>
+    <p class="section-kicker">Riding lessons</p>
     <h1 class="page-title">Choose your riding package</h1>
     <p class="lead">Pay first, then each rider signs in with their own email to choose sessions. Already paid? <a href="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec"><strong>Open your calendar →</strong></a></p>
     <form class="form booking-form" id="publicBookingForm" method="POST" action="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec">
       <div class="flowerpot-wrap" aria-hidden="true"><label for="companyWebsite">Company website</label><input id="companyWebsite" name="flowerpot" type="text" tabindex="-1" autocomplete="off"></div>
       <input type="hidden" name="source" value="student-package">
-      <input type="hidden" id="calculatedTotal" name="calculated_total" value="75">
+      <input type="hidden" id="calculatedTotal" name="calculated_total" value="135">
       <input type="hidden" id="ridersJson" name="riders_json" value="">
       <div><label for="service">Riding option</label>
         <select id="service" name="service" required>
-          <option value="lesson-trial">Trial class — RM75 per class (maximum 2 per rider)</option>
-          <option value="lesson-5">Horse riding lessons — 5 sessions · RM450</option>
-          <option value="lesson-10">Horse riding lessons — 10 sessions · RM850</option>
-          <option value="paddock-hour">Ride in the paddock — RM100/hour</option>
+          <optgroup label="Non-member">
+            <option value="single">Single class · RM135</option>
+            <option value="coach-5">5 classes · RM600 · 2 months</option>
+            <option value="coach-10">10 classes · RM1,100 · 4 months</option>
+          </optgroup>
+          <optgroup label="Club member">
+            <option value="club-5">Club · 5 classes · RM475 · 2 months</option>
+            <option value="club-10">Club · 10 classes · RM850 · 4 months</option>
+          </optgroup>
         </select>
-        <p class="small">Book one trial class at a time. Each rider may take a maximum of two trial classes (RM75 each). After two trial classes, choose a 5- or 10-session package.</p>
+        <p class="small">Each package starts on the rider’s first lesson. For club rates, use each rider’s active membership email. Book members and non-members separately.</p>
       </div>
       <input type="hidden" id="hours" name="hours" value="1">
       <div class="form-grid"><div><label for="bookingName">Main booking contact name</label><input id="bookingName" name="name" required maxlength="120" autocomplete="name" placeholder="Your full name"></div>
       <div><label for="bookingPhone">Main booking contact mobile</label><input id="bookingPhone" name="phone" type="tel" required autocomplete="tel" placeholder="+60 12-345 6789"></div></div>
       <div><label for="bookingEmail">Payment receipt email</label><input id="bookingEmail" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
-      <div><label for="pax">Number of riders</label><input id="pax" type="number" name="pax" min="1" max="10" step="1" value="1" required inputmode="numeric"><p class="small">The selected trial class, lesson package or one-hour paddock ride is charged per rider, up to 10 riders. Enter a different login email for each rider, including yourself if riding.</p></div>
-      <fieldset class="riders-fieldset"><legend>Rider details &amp; equipment rental</legend><p class="small">Helmet rental RM15 and boots rental RM15 per rider for the initial visit. Future lesson-session rentals can be arranged separately.</p><div id="ridersContainer" class="riders-container"></div></fieldset>
+      <div><label for="pax">Number of riders</label><input id="pax" type="number" name="pax" min="1" max="10" step="1" value="1" required inputmode="numeric"><p class="small">The selected option is charged per rider, up to 10 riders. Enter a different login email for each rider, including yourself if riding.</p></div>
+      <fieldset class="riders-fieldset"><legend>Rider details &amp; equipment rental</legend><p class="small">Optional helmet rental costs RM15 per rider for the first visit. Bring your own riding boots.</p><div id="ridersContainer" class="riders-container"></div></fieldset>
       <p class="small">One-hour rides from 7 am to noon and 4 pm to 7 pm, Tuesday to Sunday (Malaysia time). Up to three riders can book each hour.</p>
       <div><label for="bookingNotes">Notes <span class="small">(optional)</span></label><textarea id="bookingNotes" name="notes" maxlength="1500" placeholder="Anything we should know about your ride?"></textarea></div>
       <label class="check-row"><input id="timingAck" name="timing_ack" type="checkbox" value="yes" required><span>I checked each rider’s email. Each rider will choose a time after payment and wait for stable confirmation.</span></label>
-      <div class="booking-summary" id="bookingSummary" aria-live="polite"><div><span class="small">RIDING OPTION + OPTIONAL RENTALS</span><strong id="bookingTotal">RM75 total</strong><span class="small" id="paxPriceText">1 rider × RM75</span><span class="small" id="rentalPriceText">Rentals: RM0</span><span class="small" id="selectedSessionText">Choose your time after payment.</span></div></div>
+      <div class="booking-summary" id="bookingSummary" aria-live="polite"><div><span class="small">RIDING OPTION + OPTIONAL RENTALS</span><strong id="bookingTotal">RM135 total</strong><span class="small" id="paxPriceText">1 rider × RM135</span><span class="small" id="rentalPriceText">Rentals: RM0</span><span class="small" id="selectedSessionText">Choose your time after payment.</span></div></div>
       <button class="btn btn-primary booking-submit" type="submit">Review Booking &amp; Continue to Stripe</button>
       <p class="small">Our payment service independently recalculates the price. Every selected riding slot is one hour and remains subject to stable confirmation.</p>
       <p id="bookingMessage" class="form-message" role="status" aria-live="polite"></p>
     </form>
   </div></div></section></main>
   <footer><div class="container">© <span id="year"></span> D'Kandang Kudo Stable · Kampung Jimah Baru, Negeri Sembilan · <a href="tel:+60192584291">+60 19-258 4291</a></div></footer>
-  <script src="script.js"></script><script src="booking.js?v=paid-calendar"></script>
+  <script src="script.js"></script><script src="booking.js?v=coaching1"></script>
 </body>
 </html>

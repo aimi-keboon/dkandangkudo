@@ -110,12 +110,39 @@ row[3]="Refunded";run();assert.throws(()=>month(),/active package/);
 ctx.studentLogout(token);assert.throws(()=>month(),/expired/);
 console.log("Student calendar checks passed");
 const example={name:"Rider",phone:"0123456789",weight:55,experience:"Beginner",helmet:false,boots:false,email:"one@example.org"};
-const purchase={source:"student-package",name:"Parent",phone:example.phone,email:"parent@example.org",service:"lesson-5",timing_ack:"yes",pax:2};
+const purchase={source:"student-package",name:"Parent",phone:example.phone,email:"parent@example.org",service:"coach-5",timing_ack:"yes",pax:2};
 const checkout=second=>ctx.parseRiding_({...purchase,riders_json:JSON.stringify([example,{...example,email:second}])});
 assert.throws(()=>checkout("ONE@example.org"),/separate email/);
 assert.throws(()=>checkout(""),/login email/);
-assert.equal(checkout("two@example.org").totalCents,90000);
+assert.equal(checkout("two@example.org").totalCents,120000);
 assert.equal(checkout("two@example.org").date,"");
 const portal=vm.runInContext("PORTAL_HTML_",ctx);
 new vm.Script(portal.split("<script>")[1].split("</script>")[0]);
 console.log("Group checkout and portal syntax checks passed");
+
+const makeOrder=(service,extra={})=>ctx.parseRiding_({...purchase,service,pax:1,calculated_total:1,
+  riders_json:JSON.stringify([{...example,...extra}])});
+for(const [sku,price] of Object.entries({"single":135,"coach-5":600,"coach-10":1100,"club-5":475,"club-10":850})){
+  assert.equal(makeOrder(sku).totalCents,price*100);
+  assert.equal(makeOrder(sku,{helmet:true}).totalCents,(price+15)*100);
+}
+for(const sku of ["lesson-trial","paddock-hour","lesson-5","lesson-10"])assert.throws(()=>makeOrder(sku));
+assert.throws(()=>makeOrder("single",{boots:true}));
+const member=Object.assign([], {2:"Active",3:"Paid",6:example.email,13:"sub_123"});
+const clubBook={getSheetByName:()=>({getLastRow:()=>2,getRange:()=>({getValues:()=>[member]})})};
+let sub={status:"active",latest_invoice:{status:"paid"},items:{data:[{price:{id:vm.runInContext("DKK.membershipPriceId",ctx)}}]}};
+ctx.stripe_=()=>sub;
+ctx.checkRate_(makeOrder("club-5"),clubBook);
+assert.throws(()=>ctx.checkRate_(makeOrder("single"),clubBook));
+assert.throws(()=>ctx.checkRate_({...checkout("two@example.org"),service:"club-5"},clubBook));
+sub.status="canceled";
+assert.throws(()=>ctx.checkRate_(makeOrder("club-10"),clubBook));
+ctx.checkRate_(makeOrder("single"),clubBook);
+assert.equal(ctx.through_("2027-12-31",2),"2028-02-29");
+assert.equal(ctx.through_("2026-10-31",4),"2027-02-28");
+const pack={months:2,booked:[{start:"2027-01-05 07:00"},{start:"2027-03-04 07:00"}],until:"2027-03-05"};
+assert(ctx.fitsPackage_(pack,"2027-03-05"));
+assert(!ctx.fitsPackage_(pack,"2027-03-06"));
+assert(!ctx.fitsPackage_(pack,"2027-01-03"));
+assert(ctx.fitsPackage_(pack,"2027-01-04"));
+console.log("Coaching rates, equipment, active membership and validity checks passed");

@@ -5,9 +5,8 @@
 
   const paxInput = document.getElementById("pax");
   const serviceInput = document.getElementById("service");
-  const hoursInput = document.getElementById("hours");
-  const prices = {"lesson-trial":75,"lesson-5":450,"lesson-10":850,"paddock-hour":100};
-  const labels = {"lesson-trial":"Trial class (1 session)","lesson-5":"5 lessons","lesson-10":"10 lessons","paddock-hour":"Paddock riding"};
+  const prices = {"single":135,"coach-5":600,"coach-10":1100,"club-5":475,"club-10":850};
+  const labels = {"single":"Single class","coach-5":"5 classes","coach-10":"10 classes","club-5":"Club · 5 classes","club-10":"Club · 10 classes"};
   const container = document.getElementById("ridersContainer");
   const riderJsonInput = document.getElementById("ridersJson");
   const message = document.getElementById("bookingMessage");
@@ -25,8 +24,7 @@
       email: card.querySelector('[data-rider="email"]').value.trim().toLowerCase(),
       weight: card.querySelector('[data-rider="weight"]').value,
       experience: card.querySelector('[data-rider="experience"]').value,
-      helmet: card.querySelector('[data-rider="helmet"]').checked,
-      boots: card.querySelector('[data-rider="boots"]').checked
+      helmet: card.querySelector('[data-rider="helmet"]').checked
     }));
   }
 
@@ -43,22 +41,20 @@
       '<div><label for="rider-weight-' + n + '">Weight (kg)</label><input id="rider-weight-' + n + '" data-rider="weight" type="number" min="20" max="250" step="0.1" inputmode="decimal" required value="' + escape(data.weight || '') + '" placeholder="e.g. 65"></div>' +
       '<div><label for="rider-exp-' + n + '">Riding experience</label><select id="rider-exp-' + n + '" data-rider="experience" required><option value="">Select experience</option>' + select + '</select></div>' +
       '</div><div class="rental-options"><label><input type="checkbox" data-rider="helmet"' + (data.helmet ? ' checked' : '') + '> Helmet rental <span>+RM15</span></label>' +
-      '<label><input type="checkbox" data-rider="boots"' + (data.boots ? ' checked' : '') + '> Boots rental <span>+RM15</span></label></div>' +
+      '</div>' +
       '</section>';
   }
 
   function updateSummary() {
     const riders = currentRiders();
     const helmetCount = riders.filter(r => r.helmet).length;
-    const bootsCount = riders.filter(r => r.boots).length;
-    const isPaddock = serviceInput.value === "paddock-hour";
     const base = riders.length * prices[serviceInput.value];
-    const total = base + (helmetCount + bootsCount) * 15;
+    const total = base + helmetCount * 15;
     document.getElementById("bookingTotal").textContent = currency.format(total) + " total";
     document.getElementById("paxPriceText").textContent = riders.length + " rider(s) × " + labels[serviceInput.value] +
-      (isPaddock ? " (1 hour)" : "") + " · " + currency.format(base);
+      " · " + currency.format(base);
     document.getElementById("rentalPriceText").textContent =
-      "Helmets: " + helmetCount + " × RM15 · Boots: " + bootsCount + " × RM15 (first visit)";
+      "Helmets: " + helmetCount + " × RM15 (first visit)";
     document.getElementById("calculatedTotal").value = String(total);
     riderJsonInput.value = JSON.stringify(riders);
 
