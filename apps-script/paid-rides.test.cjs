@@ -37,3 +37,85 @@ fail=false;row[27]="Pending";run();run();assert.equal(events.length,1);assert.eq
 assert.equal(emails.length,2);assert(emails[1].body.includes("65 kg"));assert(emails[1].body.includes("helmet"));
 assert(!ctx.singleAddress_("one@example.org,two@example.org"));
 console.log("Paid ride checks passed");
+
+// New purchases, code sign-in and server-side session ledger.
+riders[0].push(row[6],"");
+const sessions=[],cache=new Map(),pins=[];
+const lessonSheet={getLastRow:()=>sessions.length+1,appendRow:r=>sessions.push(r.slice()),
+  getRange:(n,c)=>({getValues:()=>sessions,setValue:v=>sessions[n-2][c-1]=v})};
+const book={getSpreadsheetTimeZone:()=>"Asia/Kuala_Lumpur",getSheetByName:name=>
+  name==="Riding Sessions"?lessonSheet:name==="Riding Bookings"?sheet:
+  {getLastRow:()=>riders.length+1,getRange:(n,c)=>({getValues:()=>riders,setValue:v=>riders[n-2][c-1]=v})}};
+sheet.getParent=ctx.sheetBook_=()=>book;
+ctx.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})};
+ctx.CacheService={getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})};
+ctx.accountKey_=v=>v;
+ctx.Utilities.getUuid=require("node:crypto").randomUUID;
+ctx.Utilities.formatDate=(d,z,p)=>{
+  const iso=new Date(+d+28800000).toISOString();
+  return p==="HH:mm"?iso.slice(11,16):p==="yyyy-MM-dd HH:mm"?iso.slice(0,16).replace("T"," "):iso.slice(0,10);
+};
+ctx.MailApp.sendEmail=(m,subject,body)=>body?pins.push(body.split(" ")[4].slice(0,8)):emails.push(m);
+events.length=emails.length=0;
+assert.equal(ctx.paidOrders_(book,row[6]).length,0);
+Object.assign(row,{3:"Pending",10:"",14:"student-package",17:"",24:"",25:"",26:"",27:""});
+payment.payment_status="unpaid";run();
+ctx.studentCode(row[6]);assert.equal(pins.length,0);
+assert.throws(()=>ctx.studentMonth("invalid",""),/sign in/);
+payment.payment_status="paid";run();run();
+assert.equal(events.length,0);assert.equal(emails.length,2);
+assert(emails[0].htmlBody.includes(ctx.portalUrl_()));
+cache.clear();ctx.studentCode(row[6]);ctx.studentCode(row[6]);assert.equal(pins.length,1);
+assert.throws(()=>ctx.studentSignIn(row[6],"bad"),/Incorrect/);
+const token=ctx.studentSignIn(row[6],pins[0]);
+assert.throws(()=>ctx.studentSignIn(row[6],pins[0]),/new code/);
+const month=()=>ctx.studentMonth(token,"2099-03");
+const day="2099-03-03"; // Tuesday
+assert.equal(month().days["2099-03-02"].length,0);
+assert.equal(month().days[day].join(),"07:00,08:00,09:00,10:00,11:00,16:00,17:00,18:00");
+const reserve=(t,d=day,id=row[1])=>ctx.studentBook(token,id,d,t);
+assert.throws(()=>reserve("07:00",day,"another-plan"),/remaining/);
+assert.throws(()=>reserve("07:00","2099-03-02"),/Invalid/);
+assert.throws(()=>reserve("12:00"),/Invalid/);
+const start=ctx.rideStart_(day,"08:00");
+events.push({getStartTime:()=>start,getEndTime:()=>new Date(+start+1800000)});
+assert.throws(()=>reserve("08:00"),/unavailable/);
+events.length=0;
+cal.createEvent=(title,s,e)=>{assert.equal(+s,+start);assert.equal(e-s,3600000);
+  const event={getTitle:()=>title,getId:()=>title,setVisibility(){},getStartTime:()=>s,getEndTime:()=>e};
+  events.push(event);return event};
+reserve("08:00");run();
+assert.equal(events.length,1);assert.equal(emails.length,4);
+assert.equal(month().plans[0].left,0);assert.throws(()=>reserve("09:00"),/remaining/);
+// Four paid riders on the same order have independent balances and a shared three-place limit.
+for(let i=2;i<=4;i++)riders.push([row[1],i,"Other "+i,"0123456789",65,"Beginner","No","No","other"+i+"@example.org",""]);
+row[7]=4;
+const login=email=>{ctx.studentCode(email);return ctx.studentSignIn(email,pins.at(-1))};
+const other=[2,3,4].map(n=>login("other"+n+"@example.org"));
+assert.equal(ctx.studentMonth(other[0],"2099-03").plans[0].left,1);
+ctx.studentBook(other[0],row[1],day,"08:00");
+assert(!emails.at(-2).body.includes(row[6]));
+ctx.studentBook(other[1],row[1],day,"08:00");
+assert.equal(events.length,3);assert.equal(sessions.length,3);
+assert.throws(()=>ctx.studentBook(other[2],row[1],day,"08:00"),/unavailable/);
+assert(!ctx.studentMonth(other[2],"2099-03").days[day].includes("08:00"));
+assert.equal(ctx.studentMonth(other[2],"2099-03").plans[0].booked.length,0);
+assert.equal(ctx.paidOrders_(book,"payer@example.org").length,0);
+sessions[1][3]="Cancelled";events.splice(1,1);
+assert(ctx.studentMonth(other[2],"2099-03").days[day].includes("08:00"));
+events.length=0;row[22]="lesson-5";
+assert.equal(month().plans[0].left,4);
+assert.throws(()=>reserve("08:00"),/unavailable/);
+row[3]="Refunded";run();assert.throws(()=>month(),/active package/);
+ctx.studentLogout(token);assert.throws(()=>month(),/expired/);
+console.log("Student calendar checks passed");
+const example={name:"Rider",phone:"0123456789",weight:55,experience:"Beginner",helmet:false,boots:false,email:"one@example.org"};
+const purchase={source:"student-package",name:"Parent",phone:example.phone,email:"parent@example.org",service:"lesson-5",timing_ack:"yes",pax:2};
+const checkout=second=>ctx.parseRiding_({...purchase,riders_json:JSON.stringify([example,{...example,email:second}])});
+assert.throws(()=>checkout("ONE@example.org"),/separate email/);
+assert.throws(()=>checkout(""),/login email/);
+assert.equal(checkout("two@example.org").totalCents,90000);
+assert.equal(checkout("two@example.org").date,"");
+const portal=vm.runInContext("PORTAL_HTML_",ctx);
+new vm.Script(portal.split("<script>")[1].split("</script>")[0]);
+console.log("Group checkout and portal syntax checks passed");

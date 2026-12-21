@@ -6,14 +6,10 @@
   const paxInput = document.getElementById("pax");
   const serviceInput = document.getElementById("service");
   const hoursInput = document.getElementById("hours");
-  const timeInput = document.getElementById("preferredTime");
   const prices = {"lesson-trial":75,"lesson-5":450,"lesson-10":850,"paddock-hour":100};
-  const allowedSlots = ["07:00","08:00","09:00","10:00","11:00","16:00","17:00","18:00"];
   const labels = {"lesson-trial":"Trial class (1 session)","lesson-5":"5 lessons","lesson-10":"10 lessons","paddock-hour":"Paddock riding"};
   const container = document.getElementById("ridersContainer");
   const riderJsonInput = document.getElementById("ridersJson");
-  const dateInput = document.getElementById("rideDate");
-  const dateHint = document.getElementById("rideDateHint");
   const message = document.getElementById("bookingMessage");
   const submit = form.querySelector('button[type="submit"]');
   const currency = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", minimumFractionDigits: 0, maximumFractionDigits: 0});
@@ -26,6 +22,7 @@
     return [...container.querySelectorAll(".rider-card")].map(card => ({
       name: card.querySelector('[data-rider="name"]').value.trim(),
       phone: card.querySelector('[data-rider="phone"]').value.trim(),
+      email: card.querySelector('[data-rider="email"]').value.trim().toLowerCase(),
       weight: card.querySelector('[data-rider="weight"]').value,
       experience: card.querySelector('[data-rider="experience"]').value,
       helmet: card.querySelector('[data-rider="helmet"]').checked,
@@ -42,6 +39,7 @@
       '<div class="rider-grid">' +
       '<div><label for="rider-name-' + n + '">Full name</label><input id="rider-name-' + n + '" data-rider="name" autocomplete="off" maxlength="120" required value="' + escape(data.name || '') + '" placeholder="Name on ID"></div>' +
       '<div><label for="rider-phone-' + n + '">Mobile number</label><input id="rider-phone-' + n + '" data-rider="phone" type="tel" inputmode="tel" autocomplete="off" maxlength="24" required value="' + escape(data.phone || '') + '" placeholder="+60 12-345 6789"></div>' +
+      '<div><label for="rider-email-' + n + '">Student login email</label><input id="rider-email-' + n + '" data-rider="email" type="email" maxlength="254" autocomplete="off" required value="' + escape(data.email || '') + '" placeholder="Rider’s own email"></div>' +
       '<div><label for="rider-weight-' + n + '">Weight (kg)</label><input id="rider-weight-' + n + '" data-rider="weight" type="number" min="20" max="250" step="0.1" inputmode="decimal" required value="' + escape(data.weight || '') + '" placeholder="e.g. 65"></div>' +
       '<div><label for="rider-exp-' + n + '">Riding experience</label><select id="rider-exp-' + n + '" data-rider="experience" required><option value="">Select experience</option>' + select + '</select></div>' +
       '</div><div class="rental-options"><label><input type="checkbox" data-rider="helmet"' + (data.helmet ? ' checked' : '') + '> Helmet rental <span>+RM15</span></label>' +
@@ -64,14 +62,6 @@
     document.getElementById("calculatedTotal").value = String(total);
     riderJsonInput.value = JSON.stringify(riders);
 
-    let details = [];
-    if (dateInput.value) {
-      const date = new Date(dateInput.value + "T12:00:00");
-      details.push(date.toLocaleDateString("en-MY", {weekday:"short",day:"numeric",month:"short",year:"numeric"}));
-    }
-    if (timeInput.value) details.push(timeInput.selectedOptions[0].textContent);
-    document.getElementById("selectedSessionText").textContent =
-      details.length ? details.join(" · ") : "Choose a preferred date and time above.";
   }
 
   function render() {
@@ -83,45 +73,26 @@
       riderCard(i, previous[i] || {})).join("");
     updateSummary();
   }
-  const now = new Date();
-  dateInput.min = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    .toISOString().slice(0, 10);
-
-  function validDate() {
-    const chosen = dateInput.value;
-    const date = chosen ? new Date(chosen + "T12:00:00") : null;
-    const invalid = date && date.getDay() === 1;
-    const past = Boolean(chosen && chosen < dateInput.min);
-    dateInput.setCustomValidity(invalid ? "Closed on Mondays. Choose another day." :
-      past ? "Please choose a future date." : "");
-    dateHint.textContent = invalid ? "Closed on Mondays. Choose another day." :
-      "Closed on Mondays. Dates and sessions are subject to confirmation.";
-    dateHint.classList.toggle("field-error", Boolean(invalid || past));
-    return !invalid && !past;
-  }
-
   paxInput.addEventListener("change", render);
   container.addEventListener("input", updateSummary);
   container.addEventListener("change", updateSummary);
-  dateInput.addEventListener("change", () => { validDate(); updateSummary(); });
   serviceInput.addEventListener("change", () => {
     updateSummary();
   });
-  timeInput.addEventListener("change", updateSummary);
 
   form.addEventListener("submit", event => {
     message.textContent = "";
-    if (!validDate() || !form.checkValidity()) {
+    if (!form.checkValidity()) {
       event.preventDefault();
       form.reportValidity();
       return;
     }
-    if (!allowedSlots.includes(timeInput.value)) {
+    const riders = currentRiders();
+    if (new Set(riders.map(r=>r.email)).size !== riders.length) {
       event.preventDefault();
-      message.textContent = "Choose one of the available one-hour riding slots.";
+      message.textContent = "Each rider needs a separate email address for student login.";
       return;
     }
-    const riders = currentRiders();
     if (riders.length !== Number(paxInput.value) || riders.some(r =>
       !r.name || !/^\+?[0-9 ()-]{7,24}$/.test(r.phone) ||
       !Number.isFinite(Number(r.weight)) || Number(r.weight) < 20 ||
@@ -150,3 +121,4 @@
   if (Object.prototype.hasOwnProperty.call(prices, requested)) serviceInput.value = requested;
   render();
 })();
+
