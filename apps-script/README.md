@@ -14,12 +14,11 @@ Use the existing web app and payment trigger owner. Keep the same deployment URL
 
 ## Current services (MYR, per rider)
 - Non-member single class RM135. Club members use packages only.
-- 5 classes RM600 or RM475 for club members. Valid for two months.
-- 10 classes RM1,100 or RM850 for club members. Valid for four months.
+- 5 classes RM600 or RM475 for club members.
+- 10 classes RM1,100 or RM850 for club members.
+- Unused coaching credits never expire.
 - Optional first-visit helmet RM15 per rider. Bring your own boots.
 
-
-The first non-cancelled lesson date starts each rider’s package. The matching date two or four calendar months later is included, capped at the last day of the month. Cancelling the first lesson recalculates the window. Earlier reservations cannot invalidate existing dates.
 
 Checkout checks each rider email against Active and Paid records in Membership Registrations and verifies the active Stripe subscription, paid latest invoice and configured membership price. Members and non-members check out separately. No new memberships are sold. Retain legacy sheet columns for historical records.
 

@@ -446,7 +446,7 @@ function rideDetails_(row, riders, zone) {
     purchase ? "No time has been reserved yet." : admin ? "Please review availability, rider suitability and weather before confirming the slot." :
       "Your payment is confirmed. Please wait for the stable to confirm your requested slot before travelling.",
     row[14]==="student-package" ? "Package size: "+CREDITS_[row[22]]+" session(s) per rider." : "",
-    MONTHS_[row[22]]?"Valid for "+MONTHS_[row[22]]+" months from each rider’s first lesson.":"",
+    /^(coach|club)-(5|10)$/.test(row[22])?"Unused coaching credits never expire.":"",
     "Stable phone: +60 19-258 4291"]).join("\n");
   return {id,contact,product,start,end,clientBody:body(false),adminBody:body(true),pax:row[7]};
 }
@@ -674,7 +674,6 @@ function testDkkBookingValidation() {
 
 
 // Paid orders are the account and credit ledger. No independent signup or balance edits.
-const MONTHS_={"coach-5":2,"club-5":2,"coach-10":4,"club-10":4};
 const CREDITS_={"single":1,"coach-5":5,"club-5":5,"coach-10":10,"club-10":10,"lesson-trial":1,"lesson-5":5,"lesson-10":10,"paddock-hour":1};
 const LESSONS_="Riding Sessions";
 const LESSON_HEADERS_=["Session ID","Booking ID","Start","Status","Event ID","Student Email Sent","Admin Email Sent","Student Email","Rider Number"];
@@ -751,19 +750,6 @@ function studentSignIn(email,pin){
   });
 }
 function studentLogout(token){CacheService.getScriptCache().remove("login"+String(token));}
-// Malaysia date strings sort chronologically. Clamp month-end anniversaries.
-function through_(first,months){
-  const [y,m,d]=first.split("-").map(Number);
-  const last=new Date(Date.UTC(y,m+months,0));
-  last.setUTCDate(Math.min(d,last.getUTCDate()));
-  return last.toISOString().slice(0,10);
-}
-function fitsPackage_(plan,day){
-  if(!plan.months||!plan.booked.length)return true;
-  const first=plan.booked[0].start.slice(0,10);
-  const last=plan.booked[plan.booked.length-1].start.slice(0,10);
-  return day<first ? last<=through_(day,plan.months) : day<=plan.until;
-}
 function account_(token){
   if(typeof token!=="string"||token.length!==72)throw Error("Please sign in again.");
   const email=CacheService.getScriptCache().get("login"+token);
@@ -775,10 +761,7 @@ function account_(token){
     const booked=sessions.filter(s=>s[1]===r[1]&&s[8]===number).map(s=>({
       start:Utilities.formatDate(s[2],RIDE_ZONE,"yyyy-MM-dd HH:mm"),status:String(s[3])
     })).sort((a,b)=>a.start.localeCompare(b.start));
-    const months=MONTHS_[r[22]]||0;
-    const until=months&&booked.length?through_(booked[0].start.slice(0,10),months):"";
-    const expired=until && until<Utilities.formatDate(new Date(),RIDE_ZONE,"yyyy-MM-dd");
-    return {months,until,id:String(r[1]),label:RIDE_PRODUCTS[r[22]],booked,left:expired?0:Math.max(0,CREDITS_[r[22]]-booked.length)};
+    return {id:String(r[1]),label:RIDE_PRODUCTS[r[22]],booked,left:Math.max(0,CREDITS_[r[22]]-booked.length)};
   });
   return {book,orders,plans,sessions,email};
 }
@@ -807,7 +790,6 @@ function studentMonth(token,month){
     days[day]=day<today||rideStart_(day,"12:00").getUTCDay()===1?[]:
       DKK.oneHourSlots.filter(time=>free_(rideStart_(day,time),events,a.sessions,a.email));
   }
-  a.plans.forEach(plan=>plan.blocked=Object.keys(days).filter(day=>!fitsPackage_(plan,day)));
   return {plans:a.plans,month,today,days};
 }
 function studentBook(token,id,day,time){
@@ -815,7 +797,6 @@ function studentBook(token,id,day,time){
     const a=account_(token),plan=a.plans.find(p=>p.id===id);
     if(!plan||!plan.left)throw Error("No sessions remaining on this package.");
     if(typeof day!=="string"||!validRideDate_(day)||!DKK.oneHourSlots.includes(time))throw Error("Invalid date or time.");
-    if(!fitsPackage_(plan,day))throw Error("Choose a date within your package validity period.");
     const start=rideStart_(day,time);
     const events=rideCalendar_().getEvents(start,new Date(+start+3600000));
     if(!free_(start,events,a.sessions,a.email))throw Error("That hour is unavailable. Refresh the calendar.");
@@ -980,13 +961,13 @@ async function loadMonth(month){
 }
 function selectDay(key){
   const current=data.plans.find(p=>p.id===el('plan').value);
-  const usable=k=>current.left && data.days[k]?.length && !current.blocked.includes(k);
+  const usable=k=>current.left && data.days[k]?.length;
   document.querySelectorAll('#days button').forEach(b=>b.disabled=!usable(b.dataset.day));
   day=key=usable(key)?key:Object.keys(data.days).find(usable)||'';
   document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===key)));
   const p=data.plans.find(p=>p.id===el('plan').value);
-  el('balance').textContent=p.id+' · '+p.left+' session(s) left'+(p.until?' · Valid through '+fmt(p.until,{dateStyle:'medium'}):p.months?' · '+p.months+' months from first lesson':'');
-  el('when').textContent=p.until&&p.until<data.today?'Package expired':!p.left?'No sessions left on this package':key?fmt(key,{dateStyle:'full'}):'No openings this month';
+  el('balance').textContent=p.id+' · '+p.left+' session(s) left';
+  el('when').textContent=!p.left?'No sessions left on this package':key?fmt(key,{dateStyle:'full'}):'No openings this month';
   el('hour').replaceChildren(new Option('Choose an hour',''),...(data.days[key]||[]).map(t=>new Option(range(t),t)));
   el('hour').disabled=el('book').disabled=!key||!p.left;
 }

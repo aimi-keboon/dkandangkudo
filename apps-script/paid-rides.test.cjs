@@ -106,6 +106,18 @@ assert(ctx.studentMonth(other[2],"2099-03").days[day].includes("08:00"));
 events.length=0;row[22]="lesson-5";
 assert.equal(month().plans[0].left,4);
 assert.throws(()=>reserve("08:00"),/unavailable/);
+// A ride years ago still consumes one credit, without expiring the others.
+sessions[0][2]=ctx.rideStart_("2020-01-04","08:00");
+for(const sku of ["coach-5","coach-10","club-5","club-10"]){
+  row[22]=sku;
+  const size=sku.endsWith("-5")?5:10;
+  assert.equal(month().plans[0].left,size-1);
+  assert(month().days[day].includes("08:00"));
+  reserve("08:00");
+  assert.equal(month().plans[0].left,size-2);
+  assert(emails.at(-1).body.includes("never expire"));
+  sessions.pop();events.length=0;
+}
 row[3]="Refunded";run();assert.throws(()=>month(),/active package/);
 ctx.studentLogout(token);assert.throws(()=>month(),/expired/);
 console.log("Student calendar checks passed");
@@ -138,11 +150,4 @@ assert.throws(()=>ctx.checkRate_({...checkout("two@example.org"),service:"club-5
 sub.status="canceled";
 assert.throws(()=>ctx.checkRate_(makeOrder("club-10"),clubBook));
 ctx.checkRate_(makeOrder("single"),clubBook);
-assert.equal(ctx.through_("2027-12-31",2),"2028-02-29");
-assert.equal(ctx.through_("2026-10-31",4),"2027-02-28");
-const pack={months:2,booked:[{start:"2027-01-05 07:00"},{start:"2027-03-04 07:00"}],until:"2027-03-05"};
-assert(ctx.fitsPackage_(pack,"2027-03-05"));
-assert(!ctx.fitsPackage_(pack,"2027-03-06"));
-assert(!ctx.fitsPackage_(pack,"2027-01-03"));
-assert(ctx.fitsPackage_(pack,"2027-01-04"));
-console.log("Coaching rates, equipment, active membership and validity checks passed");
+console.log("Coaching rates, equipment, membership and non-expiring credits passed");
