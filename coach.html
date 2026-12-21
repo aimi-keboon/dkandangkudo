@@ -1,0 +1,255 @@
+<!doctype html><html lang="en"><head><base target="_top"><title>DKK · Coach login</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{background:#f7f6f1;color:#19281f;font:16px/1.45 system-ui,sans-serif;margin:0}
+main{margin:auto;max-width:760px;padding:16px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+a{color:#20533b;font-weight:700}header a{text-decoration:none;font-size:19px;letter-spacing:-.6px}
+section{background:white;border:1px solid #e1e6dd;border-radius:20px;padding:clamp(14px,4vw,26px);margin:12px 0;box-shadow:0 6px 20px #14372808}
+h1,h2{line-height:1.15;letter-spacing:-.04em;margin:6px 0 14px}h2{font-size:20px;margin:10px 0}
+small,.hint{display:block;color:#536457;font-size:14px;margin:8px 0}
+.kicker{font-size:12px;letter-spacing:.14em;font-weight:800;color:#20533b}
+button,input,select{font:inherit;width:100%;min-height:44px;border:1px solid #ccd6ca;border-radius:12px;padding:9px;color:inherit;background:white}
+button{background:#20533b;border:0;color:white;font-weight:700;cursor:pointer;border-radius:28px}
+label{font-weight:650;font-size:14px;display:block;margin:10px 0 4px}
+button:disabled{background:#f5f5f2;color:#979e95;cursor:default}
+.row button,header button{width:auto;min-width:42px;color:#20533b;background:#eff4ed}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:14px;margin:8px 0}
+#days button{color:#20533b;background:#e7f1e7;padding:0;border-radius:10px;min-height:38px}
+#days button:disabled{color:#abb0a9;background:#fafaf8}
+#days button[aria-pressed=true]{background:#20533b;color:white}
+#days .mine{box-shadow:inset 0 -4px #c29238}
+#status{font-weight:600;color:#20533b;overflow-wrap:anywhere;position:sticky;top:0;background:#f7f6f1;z-index:1}
+#status:not(:empty){padding:10px 0}#rides p{border-top:1px solid #ddd;padding:10px 0;margin:0}
+#buy{display:block;text-align:center;margin:16px auto}.action{margin-top:12px}
+</style></head><body><main>
+<header><a href="https://dkandangkudo.com">D’Kandang Kudo</a><button id="exit" hidden>Sign out</button></header>
+<div id="status" role="status"></div>
+<section id="login">
+<span class="kicker">COACH ACCESS</span><h1>Coach login</h1>
+<form id="request"><label for="email">Stable admin email</label><input type="email" id="email" autocomplete="email" required>
+<button class="action">Send my code</button></form>
+<form id="verify" hidden><small id="sentTo"></small><label for="pin">10-character coach code</label><input required id="pin" autocomplete="one-time-code" minlength="10" maxlength="10" autocapitalize="characters" spellcheck="false">
+<button class="action">Sign in</button>
+<div class="row"><button type="button" id="resend">Resend code</button><button type="button" id="changeEmail">Change email</button></div></form>
+<small>Stay signed in for 30 days on this browser. Sign out on shared devices.</small></section>
+<section id="retry" hidden><h2>Signed in</h2><p>Retry the dashboard without another code.</p><button id="retryButton">Reload dashboard</button></section>
+<p id="fallback" hidden><a href="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec?view=coach">Open Google’s hosted coach page</a></p>
+<div id="dashboard" hidden>
+<section>
+<div class="row"><span class="kicker">STABLE CALENDAR · MYT</span><button id="refresh">Refresh</button></div>
+<div class="row"><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button></div>
+<div id="days"></div><small>Gold marks booked days. The smaller number shows how many rides are booked.</small>
+<div class="row"><h2 id="date"></h2><button id="today">Today</button></div>
+<div id="rides"></div>
+<details><summary>Manage availability</summary>
+<small id="open"></small>
+<label for="hour">Block an empty hour or day</label><select id="hour"></select>
+<button id="block" class="action">Block availability</button><div id="blocks"></div>
+</details></section>
+<section><span class="kicker">STUDENT RECORDS</span><h2>Riders &amp; payments</h2>
+<input id="search" type="search" aria-label="Find rider or order" placeholder="Search name, email or order">
+<small>Totals cover the entire order. Membership reflects the latest payment sync.</small><div id="list"></div></section>
+</div></main>
+<style>
+article,details{border-top:1px solid #dde5dd;padding:14px 0;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:700;color:#20533b}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.actions button{width:auto;font-size:14px;padding:8px 14px}
+.actions .secondary{background:#edf3eb;color:#20533b}
+.actions .cancel{background:#fff0eb;color:#943a23}
+#days button{line-height:1.2;padding:6px 0}
+#days small{color:inherit;margin:0;font-size:11px}
+#list{max-height:60vh;overflow:auto}
+input,select{max-width:100%;min-width:0}
+</style><script>
+const el=id=>document.getElementById(id);
+const endpoint='https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec';
+async function call(name,...args){
+ if(window.google?.script?.run)return new Promise((resolve,reject)=>{
+   google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
+ });
+ const body=new URLSearchParams({source:'coach-v2',action:name});
+ if(name==='coachCode'||name==='coachSignIn'){
+   body.set('email',args[0]);if(name==='coachSignIn')body.set('code',args[1]);
+ }else{
+   body.set('token',args[0]);
+   if(name==='coachMonth')body.set('month',args[1]);
+   if(name==='coachChange')body.set('change',JSON.stringify(args[1]));
+ }
+ let result;
+ try{
+   const res=await fetch(endpoint,{method:'POST',body,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+   result=await res.json();
+ }catch(e){
+   el('fallback').hidden=false;
+   throw Error('Coach service unavailable. Check the Apps Script deployment or your connection. Refresh before repeating a booking change.');
+ }
+ if(!result.ok)throw Error(result.message);
+ return result.value;
+}
+let token='',data=null,day='',busy=false;
+const key='dkk.coach.v2',pending='dkk.coach.pending';
+function storage(type,k,value){
+ try{
+   const store=window[type];
+   if(value===undefined)return store.getItem(k);
+   if(value===null)store.removeItem(k);else store.setItem(k,value);
+   return true;
+ }catch(e){return false}
+}
+function signedOut(){
+ token='';data=null;day='';
+ storage('localStorage',key,null);storage('sessionStorage',pending,null);
+ el('dashboard').hidden=el('exit').hidden=el('verify').hidden=el('retry').hidden=true;
+ el('login').hidden=el('request').hidden=false;
+ el('request').reset();el('verify').reset();el('search').value='';
+ for(const id of ['rides','blocks','days','list','date','open','hour','month'])el(id).replaceChildren();
+}
+function verifyStep(email){
+ el('email').value=email;el('sentTo').textContent='Code sent to the registered coach inbox for '+email+'.';
+ el('request').hidden=true;el('verify').hidden=false;
+}
+function ready(){
+ el('login').hidden=true;el('exit').hidden=false;
+ el('retry').hidden=false;el('dashboard').hidden=true;
+}
+async function task(fn){
+ if(busy)return;
+ busy=true;document.querySelector('main').inert=true;el('status').textContent='Please wait…';
+ try{el('status').textContent=await fn()||''}
+ catch(e){
+   const msg=String(e.message||e).replace(/^Error: /,'');
+   if(msg.includes('Coach session expired'))signedOut();
+   else if(token)ready();
+   el('status').textContent=msg;
+ }finally{busy=false;document.querySelector('main').inert=false}
+}
+async function sendCode(){
+ const email=el('email').value.trim();
+ await call('coachCode',email);
+ storage('sessionStorage',pending,JSON.stringify({email,until:Date.now()+600000}));
+ verifyStep(email);
+ return 'Use the latest code. It expires in 10 minutes. Wait one minute before resending.';
+}
+el('request').onsubmit=e=>{e.preventDefault();task(sendCode)};
+el('resend').onclick=()=>task(sendCode);
+el('changeEmail').onclick=()=>{signedOut();el('status').textContent=''};
+el('verify').onsubmit=e=>{e.preventDefault();task(async()=>{
+ token=await call('coachSignIn',el('email').value,el('pin').value.trim());
+ el('pin').value='';storage('sessionStorage',pending,null);
+ const saved=storage('localStorage',key,token);
+ ready();await load('');
+ if(!saved)return 'Signed in. Allow browser storage to stay signed in after closing this tab.';
+})};
+el('retryButton').onclick=()=>task(()=>load(''));
+el('exit').onclick=()=>task(async()=>{
+ const old=token;signedOut();
+ try{await call('coachLogout',old);return 'Signed out.'}
+ catch(e){return 'Signed out locally. Could not confirm revocation on the server.'}
+});
+function resume(){
+ if(busy)return;
+ const stored=storage('localStorage',key);
+ if(stored||token){
+   token=stored||token;ready();task(()=>load(''));return;
+ }
+ try{
+   const state=JSON.parse(storage('sessionStorage',pending)||'null');
+   if(state&&state.until>Date.now())verifyStep(state.email);
+ }catch(e){}
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+window.addEventListener('storage',e=>{if(e.key===key&&!e.newValue)signedOut()});
+function put(parent,tag,text){
+ const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function button(parent,label,fn,style=''){
+ const b=put(parent,'button',label);b.className=style;b.onclick=fn;return b;
+}
+function change(req,question){
+ if(!confirm(question))return;
+ task(async()=>{
+   const result=await call('coachChange',token,req);
+   try{await load(data.month)}catch(e){throw Error(result+'. Refresh failed. '+e.message)}
+   return result;
+ });
+}
+const dateOf=d=>new Date(d+'T12:00:00Z');
+const fmt=(d,options)=>dateOf(d).toLocaleDateString('en-GB',{timeZone:'UTC',...options});
+function move(n){
+ const d=dateOf(data.month+'-01');d.setUTCMonth(d.getUTCMonth()+n);
+ task(()=>load(d.toISOString().slice(0,7)));
+}
+el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);
+el('today').onclick=()=>task(async()=>{day='';await load('')});
+el('refresh').onclick=()=>move(0);
+async function load(month){
+ const session=token,result=await call('coachMonth',session,month);
+ if(!session||token!==session)return;
+ if(!result?.days)throw Error('Calendar data unavailable. Check the spreadsheet and retry.');
+ data=result;
+ el('dashboard').hidden=el('exit').hidden=false;el('login').hidden=true;
+ const first=data.month+'-01',grid=el('days');
+ el('month').textContent=fmt(first,{month:'long',year:'numeric'});grid.replaceChildren();
+ for(const d of ['Mo','Tu','We','Th','Fr','Sa','Su'])put(grid,'span',d);
+ for(const [k,entry] of Object.entries(data.days)){
+   const b=button(grid,+k.slice(-2),()=>select(k),entry.rides.length?'mine':'');b.dataset.day=k;b.setAttribute('aria-label',k+' · '+entry.rides.length+' booked');
+   if(k===first)b.style.gridColumnStart=(dateOf(k).getUTCDay()+6)%7+1;
+   if(entry.rides.length)put(b,'small',String(entry.rides.length));
+ }
+ select(data.days[day]?day:data.days[data.today]?data.today:first);people();el('retry').hidden=true;
+}
+function select(k){
+ day=k;
+ document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
+ el('date').textContent=fmt(k,{weekday:'short',month:'short',day:'numeric'});
+ const info=data.days[k],root=el('rides');root.replaceChildren();
+ if(!info.rides.length)put(root,'small','No rides scheduled.');
+ for(const r of info.rides){
+   const card=put(root,'article','');
+   put(card,'strong',r.start.slice(-5)+' · '+r.name);
+   put(card,'small',r.status+' · '+r.email+' · '+r.order);
+   const bar=put(card,'div','');bar.className='actions';
+   function act(action,label,question,style=''){
+     button(bar,label,()=>change({...r,action},question+' '+r.name+' · '+r.start+' MYT?'),style);
+   }
+   if(!r.started&&r.status.startsWith('Awaiting'))act('approve','Approve','Confirm and email');
+   if(r.started&&r.status!=='Attended')act('attend','Attended','Mark attended for');
+   if(r.started&&r.status!=='No-show')act('miss','No-show','Keep the session charged and mark absent for','secondary');
+   if(r.status==='Attended')continue;
+   const form=document.createElement('div');form.hidden=true;
+   button(bar,'Reschedule',()=>form.hidden=!form.hidden,'secondary');
+   act('cancel','Cancel ride','Return one credit and email','cancel');
+   card.append(form);
+   const date=put(form,'input','');date.type='date';date.min=data.today;date.value=k<data.today?data.today:k;date.setAttribute('aria-label','New date');
+   const hour=put(form,'select','');hour.setAttribute('aria-label','New hour');
+   hour.replaceChildren(...data.hours.map(t=>new Option(t,t)));hour.value=r.start.slice(-5);
+   button(form,'Move and confirm',()=>{
+     if(!date.reportValidity()||!date.value)return;
+     change({...r,action:'move',day:date.value,time:hour.value},'Move '+r.name+' to '+date.value+' at '+hour.value+' MYT and email them?');
+   });
+ }
+ el('open').textContent=info.open.length?'Hours with spaces · '+info.open.join(', '):'No openings.';
+ el('hour').replaceChildren(new Option('Full riding day','day'),...info.open.filter(t=>!info.rides.some(r=>r.start.endsWith(t))).map(t=>new Option(t,t)));
+ el('block').disabled=k<data.today||dateOf(k).getUTCDay()===1;
+ el('blocks').replaceChildren();
+ for(const b of data.blocks.filter(b=>b.start.startsWith(k))){
+   const row=put(el('blocks'),'div',b.start.slice(-5)+' – '+b.end.slice(-5));row.className='row';
+   button(row,'Unblock',()=>change({action:'unblock',id:b.id},'Remove this calendar block?'));
+ }
+}
+el('block').onclick=()=>change({action:'block',day,time:el('hour').value},'Block '+day+' · '+el('hour').selectedOptions[0].textContent+'?');
+function people(){
+ const query=el('search').value.toLowerCase().trim(),list=el('list');list.replaceChildren();
+ for(const p of data.people){
+   if(![p.name,p.email,p.order].join(' ').toLowerCase().includes(query))continue;
+   const row=put(list,'article','');
+   put(row,'strong',p.name+' · '+p.left+' left');
+   put(row,'small',p.email+' · '+p.phone);
+   put(row,'div',p.product+' · '+p.payment+' · RM'+p.total);
+   put(row,'small',p.order+' · '+p.member);
+ }
+ if(!list.childElementCount)put(list,'small','No matching orders.');
+}
+el('search').oninput=people;
+resume();
+</script></body></html>

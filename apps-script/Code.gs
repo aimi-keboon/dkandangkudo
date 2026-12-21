@@ -297,6 +297,7 @@ function checkRate_(order,book) {
 }
 
 function doPost(e) {
+  if(e&&e.parameter&&e.parameter.source==="coach-v2")return coachApi_(e.parameter);
   try {
     const p=e&&e.parameter||{};
     if(String(p.flowerpot||"").trim())return page_("Thank you.",null);
@@ -867,42 +868,73 @@ function retrySessions_(book,orders){
 }
 
 // Single-coach access is isolated from paid student sessions.
+const COACH_SESSIONS_="DKK_COACH_SESSIONS_V1";
+const COACH_PIN_="DKK_COACH_PIN_V1";
 function coachCode(email){
   return locked_(()=>{
     const admin=rideAdmin_().toLowerCase();
     if(String(email).trim().toLowerCase()!==admin)return true;
-    const cache=CacheService.getScriptCache();
-    if(cache.get("coach.wait"))return true;
-    cache.put("coach.wait","1",60);
+    const store=props_(),previous=JSON.parse(store.getProperty(COACH_PIN_)||"null");
+    if(previous&&previous.admin===admin&&previous.sent+60000>Date.now())return true;
     const pin=Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase();
-    cache.put("coach.pin",JSON.stringify({admin,pin,tries:5,until:Date.now()+600000}),600);
+    const state={admin,digest:accountKey_(pin),tries:5,sent:Date.now(),until:Date.now()+600000};
     MailApp.sendEmail(admin,"DKK coach sign-in","Your private coach code is "+pin+". It expires in 10 minutes. Never share this code.");
+    store.setProperty(COACH_PIN_,JSON.stringify(state));
     return true;
   });
 }
+function coachSessions_(){
+  const admin=rideAdmin_().toLowerCase();
+  return JSON.parse(props_().getProperty(COACH_SESSIONS_)||"[]").filter(s=>s.admin===admin&&s.until>Date.now());
+}
 function coachSignIn(email,code){
   return locked_(()=>{
-    const cache=CacheService.getScriptCache(),state=JSON.parse(cache.get("coach.pin")||"null");
+    const store=props_(),state=JSON.parse(store.getProperty(COACH_PIN_)||"null");
     if(!state||state.admin!==rideAdmin_().toLowerCase()||state.admin!==String(email).trim().toLowerCase()||
        !state.tries||state.until<=Date.now())throw Error("Check your email or request a new code.");
-    if(String(code).trim().toUpperCase()!==state.pin){
+    if(accountKey_(String(code).trim().toUpperCase())!==state.digest){
       state.tries--;
-      cache.put("coach.pin",JSON.stringify(state),600);
+      store.setProperty(COACH_PIN_,JSON.stringify(state));
       throw Error("Invalid coach code.");
     }
-    cache.remove("coach.pin");
     const token=Utilities.getUuid()+Utilities.getUuid();
-    cache.put("coach.session."+token,state.admin,3600);
+    const sessions=coachSessions_().slice(-4);
+    sessions.push({admin:state.admin,digest:accountKey_(token),until:Date.now()+30*86400000});
+    store.deleteProperty(COACH_PIN_);
+    store.setProperty(COACH_SESSIONS_,JSON.stringify(sessions));
     return token;
   });
 }
 function requireCoach_(token){
-  if(typeof token!=="string"||token.length!==72||
-    CacheService.getScriptCache().get("coach.session."+token)!==rideAdmin_().toLowerCase())
+  const digest=typeof token==="string"&&token.length===72?accountKey_(token):null;
+  if(!digest||!coachSessions_().some(s=>s.digest===digest))
     throw Error("Coach session expired. Sign in again.");
 }
 function coachLogout(token){
-  if(typeof token==="string"&&token.length===72)CacheService.getScriptCache().remove("coach.session."+token);
+  return locked_(()=>{
+    if(typeof token==="string"&&token.length===72){
+      const digest=accountKey_(token);
+      props_().setProperty(COACH_SESSIONS_,JSON.stringify(coachSessions_().filter(s=>s.digest!==digest)));
+    }
+    return true;
+  });
+}
+// First-party coach page. Use only explicit actions. Credentials are sent in the POST body.
+function coachApi_(p){
+  let response;
+  try{
+    let value;
+    switch(p.action){
+      case "coachCode": value=coachCode(p.email);break;
+      case "coachSignIn": value=coachSignIn(p.email,p.code);break;
+      case "coachMonth": value=coachMonth(p.token,p.month);break;
+      case "coachChange": requireCoach_(p.token);value=coachChange(p.token,JSON.parse(p.change));break;
+      case "coachLogout": value=coachLogout(p.token);break;
+      default:throw Error("Invalid coach request.");
+    }
+    response={ok:true,value};
+  }catch(e){response={ok:false,message:String(e.message||"Coach request failed.")};}
+  return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
 }
 function coachStamp_(d){return Utilities.formatDate(d,RIDE_ZONE,"yyyy-MM-dd HH:mm");}
 function coachBlockEvent_(e){return e.getTitle()==="DKK · Coach unavailable" && e.getTag("dkkCoachBlock")==="yes";}
@@ -911,7 +943,9 @@ function coachMonth(token,month){
   const today=Utilities.formatDate(new Date(),RIDE_ZONE,"yyyy-MM-dd");
   month=month||today.slice(0,7);
   if(typeof month!=="string"||!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))throw Error("Invalid month.");
-  const book=sheetBook_(), sessions=records_(book,LESSONS_,LESSON_HEADERS_.length).filter(s=>s[3]!=="Cancelled");
+  const book=sheetBook_();
+  if(!book.getSheetByName(LESSONS_))throw Error("Riding Sessions is missing. Run setupPaidRides in Apps Script and retry.");
+  const sessions=records_(book,LESSONS_,LESSON_HEADERS_.length).filter(s=>s[3]!=="Cancelled");
   const orders=new Map(records_(book,DKK.bookings,OUT_HEADERS.length).filter(o=>o[14]==="student-package").map(o=>[o[1],o]));
   const members=new Map();
   for(const r of records_(book,DKK.membership,MEM_HEADERS.length)){
@@ -941,8 +975,9 @@ function coachMonth(token,month){
       days[day].open=DKK.oneHourSlots.filter(t=>free_(rideStart_(day,t),events,sessions,""));
   }
   for(const s of sessions){
-    if(s[2]<first||s[2]>=end)continue;
+    if(!(s[2] instanceof Date)||!Number.isFinite(+s[2])||s[2]<first||s[2]>=end)continue;
     const start=coachStamp_(s[2]);
+    if(!days[start.slice(0,10)])continue;
     days[start.slice(0,10)].rides.push({id:String(s[0]),order:String(s[1]),start,status:String(s[3]),
       name:names.get(s[1]+"/"+s[8])||"Rider",email:String(s[7]),started:+s[2]<=Date.now()});
   }
@@ -1031,7 +1066,7 @@ function coachChange(token,req){
   });
 }
 
-const COACH_HTML_ = `<!doctype html><html lang="en"><head><base target="_top"><meta charset="utf-8">
+const COACH_HTML_ = `<!doctype html><html lang="en"><head><base target="_top"><title>DKK · Coach login</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta charset="utf-8">
 <style>
 *{box-sizing:border-box}body{background:#f7f6f1;color:#19281f;font:16px/1.45 system-ui,sans-serif;margin:0}
 main{margin:auto;max-width:760px;padding:16px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1060,8 +1095,12 @@ button:disabled{background:#f5f5f2;color:#979e95;cursor:default}
 <span class="kicker">COACH ACCESS</span><h1>Coach login</h1>
 <form id="request"><label for="email">Stable admin email</label><input type="email" id="email" autocomplete="email" required>
 <button class="action">Send my code</button></form>
-<form id="verify" hidden><label for="pin">10-character coach code</label><input required id="pin" autocomplete="one-time-code" minlength="10" maxlength="10">
-<button class="action">Sign in</button></form></section>
+<form id="verify" hidden><small id="sentTo"></small><label for="pin">10-character coach code</label><input required id="pin" autocomplete="one-time-code" minlength="10" maxlength="10" autocapitalize="characters" spellcheck="false">
+<button class="action">Sign in</button>
+<div class="row"><button type="button" id="resend">Resend code</button><button type="button" id="changeEmail">Change email</button></div></form>
+<small>Stay signed in for 30 days on this browser. Sign out on shared devices.</small></section>
+<section id="retry" hidden><h2>Signed in</h2><p>Retry the dashboard without another code.</p><button id="retryButton">Reload dashboard</button></section>
+<p id="fallback" hidden><a href="https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec?view=coach">Open Google’s hosted coach page</a></p>
 <div id="dashboard" hidden>
 <section>
 <div class="row"><span class="kicker">STABLE CALENDAR · MYT</span><button id="refresh">Refresh</button></div>
@@ -1091,34 +1130,103 @@ summary{cursor:pointer;font-weight:700;color:#20533b}
 input,select{max-width:100%;min-width:0}
 </style><script>
 const el=id=>document.getElementById(id);
-const call=(name,...args)=>new Promise((resolve,reject)=>{
- google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
-});
-let token='',data=null,day='',busy=false,expiry;
-function clear(){
- clearTimeout(expiry);token='';data=null;day='';
- el('dashboard').hidden=el('exit').hidden=el('verify').hidden=true;
- el('login').hidden=false;el('request').reset();el('verify').reset();el('search').value='';
+const endpoint='https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec';
+async function call(name,...args){
+ if(window.google?.script?.run)return new Promise((resolve,reject)=>{
+   google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
+ });
+ const body=new URLSearchParams({source:'coach-v2',action:name});
+ if(name==='coachCode'||name==='coachSignIn'){
+   body.set('email',args[0]);if(name==='coachSignIn')body.set('code',args[1]);
+ }else{
+   body.set('token',args[0]);
+   if(name==='coachMonth')body.set('month',args[1]);
+   if(name==='coachChange')body.set('change',JSON.stringify(args[1]));
+ }
+ let result;
+ try{
+   const res=await fetch(endpoint,{method:'POST',body,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+   result=await res.json();
+ }catch(e){
+   el('fallback').hidden=false;
+   throw Error('Coach service unavailable. Check the Apps Script deployment or your connection. Refresh before repeating a booking change.');
+ }
+ if(!result.ok)throw Error(result.message);
+ return result.value;
+}
+let token='',data=null,day='',busy=false;
+const key='dkk.coach.v2',pending='dkk.coach.pending';
+function storage(type,k,value){
+ try{
+   const store=window[type];
+   if(value===undefined)return store.getItem(k);
+   if(value===null)store.removeItem(k);else store.setItem(k,value);
+   return true;
+ }catch(e){return false}
+}
+function signedOut(){
+ token='';data=null;day='';
+ storage('localStorage',key,null);storage('sessionStorage',pending,null);
+ el('dashboard').hidden=el('exit').hidden=el('verify').hidden=el('retry').hidden=true;
+ el('login').hidden=el('request').hidden=false;
+ el('request').reset();el('verify').reset();el('search').value='';
  for(const id of ['rides','blocks','days','list','date','open','hour','month'])el(id).replaceChildren();
+}
+function verifyStep(email){
+ el('email').value=email;el('sentTo').textContent='Code sent to the registered coach inbox for '+email+'.';
+ el('request').hidden=true;el('verify').hidden=false;
+}
+function ready(){
+ el('login').hidden=true;el('exit').hidden=false;
+ el('retry').hidden=false;el('dashboard').hidden=true;
 }
 async function task(fn){
  if(busy)return;
  busy=true;document.querySelector('main').inert=true;el('status').textContent='Please wait…';
  try{el('status').textContent=await fn()||''}
- catch(e){if(e.message.includes('session expired'))clear();el('status').textContent=e.message.replace(/^Error: /,'')}
- finally{busy=false;document.querySelector('main').inert=false}
+ catch(e){
+   const msg=String(e.message||e).replace(/^Error: /,'');
+   if(msg.includes('Coach session expired'))signedOut();
+   else if(token)ready();
+   el('status').textContent=msg;
+ }finally{busy=false;document.querySelector('main').inert=false}
 }
-el('request').onsubmit=e=>{e.preventDefault();task(async()=>{
- await call('coachCode',el('email').value);el('verify').hidden=false;
- return 'Check the registered coach inbox. Codes expire in 10 minutes. Allow a minute before requesting another.';
-})};
+async function sendCode(){
+ const email=el('email').value.trim();
+ await call('coachCode',email);
+ storage('sessionStorage',pending,JSON.stringify({email,until:Date.now()+600000}));
+ verifyStep(email);
+ return 'Use the latest code. It expires in 10 minutes. Wait one minute before resending.';
+}
+el('request').onsubmit=e=>{e.preventDefault();task(sendCode)};
+el('resend').onclick=()=>task(sendCode);
+el('changeEmail').onclick=()=>{signedOut();el('status').textContent=''};
 el('verify').onsubmit=e=>{e.preventDefault();task(async()=>{
- token=await call('coachSignIn',el('email').value,el('pin').value);el('pin').value='';
- expiry=setTimeout(()=>{clear();el('status').textContent='Session expired. Sign in again.'},3600000);
- try{await load('')}catch(e){clear();throw e}
+ token=await call('coachSignIn',el('email').value,el('pin').value.trim());
+ el('pin').value='';storage('sessionStorage',pending,null);
+ const saved=storage('localStorage',key,token);
+ ready();await load('');
+ if(!saved)return 'Signed in. Allow browser storage to stay signed in after closing this tab.';
 })};
-el('exit').onclick=()=>task(async()=>{const old=token;clear();await call('coachLogout',old);return 'Signed out.'});
-window.addEventListener('pagehide',clear);
+el('retryButton').onclick=()=>task(()=>load(''));
+el('exit').onclick=()=>task(async()=>{
+ const old=token;signedOut();
+ try{await call('coachLogout',old);return 'Signed out.'}
+ catch(e){return 'Signed out locally. Could not confirm revocation on the server.'}
+});
+function resume(){
+ if(busy)return;
+ const stored=storage('localStorage',key);
+ if(stored||token){
+   token=stored||token;ready();task(()=>load(''));return;
+ }
+ try{
+   const state=JSON.parse(storage('sessionStorage',pending)||'null');
+   if(state&&state.until>Date.now())verifyStep(state.email);
+ }catch(e){}
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+window.addEventListener('storage',e=>{if(e.key===key&&!e.newValue)signedOut()});
 function put(parent,tag,text){
  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
 }
@@ -1129,7 +1237,7 @@ function change(req,question){
  if(!confirm(question))return;
  task(async()=>{
    const result=await call('coachChange',token,req);
-   try{await load(data.month)}catch(e){clear();return result+'. Sign in again to refresh.'}
+   try{await load(data.month)}catch(e){throw Error(result+'. Refresh failed. '+e.message)}
    return result;
  });
 }
@@ -1145,6 +1253,7 @@ el('refresh').onclick=()=>move(0);
 async function load(month){
  const session=token,result=await call('coachMonth',session,month);
  if(!session||token!==session)return;
+ if(!result?.days)throw Error('Calendar data unavailable. Check the spreadsheet and retry.');
  data=result;
  el('dashboard').hidden=el('exit').hidden=false;el('login').hidden=true;
  const first=data.month+'-01',grid=el('days');
@@ -1155,7 +1264,7 @@ async function load(month){
    if(k===first)b.style.gridColumnStart=(dateOf(k).getUTCDay()+6)%7+1;
    if(entry.rides.length)put(b,'small',String(entry.rides.length));
  }
- select(data.days[day]?day:data.days[data.today]?data.today:first);people();
+ select(data.days[day]?day:data.days[data.today]?data.today:first);people();el('retry').hidden=true;
 }
 function select(k){
  day=k;
@@ -1210,6 +1319,7 @@ function people(){
  if(!list.childElementCount)put(list,'small','No matching orders.');
 }
 el('search').oninput=people;
+resume();
 </script></body></html>
 `;
 

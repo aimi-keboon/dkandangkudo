@@ -206,7 +206,10 @@ console.log("Annual checkout, duplicate prevention, renewal and cancellation che
 const coachHtml=vm.runInContext("COACH_HTML_",ctx);
 new vm.Script(coachHtml.split("<script>")[1].split("</script>")[0]);
 let admin="coach@example.org",code="",notices=[];
-ctx.props_=()=>({getProperty:k=>k==="DKK_ADMIN_EMAIL"?admin:""});
+const settings=new Map();
+ctx.accountKey_=v=>require("node:crypto").createHash("sha256").update(v).digest("base64url");
+ctx.props_=()=>({getProperty:k=>k==="DKK_ADMIN_EMAIL"?admin:settings.get(k),
+ setProperty:(k,v)=>settings.set(k,v),deleteProperty:k=>settings.delete(k)});
 ctx.MailApp.sendEmail=(to,subject,body)=>{
   if(!body){notices.push(to);return;}
   assert.equal(to,admin);code=body.match(/[A-F0-9]{10}/)[0];
@@ -214,7 +217,11 @@ ctx.MailApp.sendEmail=(to,subject,body)=>{
 ctx.coachCode("student@example.org");assert.equal(code,"");
 ctx.coachCode(admin);assert(code);
 assert.throws(()=>ctx.coachSignIn(admin,"wrong"),/Invalid/);
+cache.clear();
 const coach=ctx.coachSignIn(admin,code);
+assert(!settings.get("DKK_COACH_SESSIONS_V1").includes(coach));
+cache.clear();
+ctx.requireCoach_(coach);
 assert.throws(()=>ctx.coachSignIn(admin,code),/new code/);
 cache.set("login"+token,"student@example.org");
 assert.throws(()=>ctx.coachMonth(token,""),/expired/);
@@ -263,3 +270,24 @@ assert.equal(sample[1][3],"Attended");assert.equal(dashboard().people[0].left,4)
 admin="changed@example.org";assert.throws(dashboard,/expired/);
 admin="coach@example.org";ctx.coachLogout(coach);assert.throws(dashboard,/expired/);
 console.log("Single-coach authentication, schedule, attendance, notifications and credit checks passed");
+ctx.ContentService={MimeType:{JSON:"json"},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})};
+const api=params=>ctx.doPost({parameter:{source:"coach-v2",...params}});
+assert(!api({action:"coachChange",token,change:"{}"}).ok);
+assert(!api({action:"coachMonth",token:coach,month:""}).ok);
+assert(!api({action:"setupPaidRides"}).ok);
+assert(api({action:"coachCode",email:admin}).ok);
+const loginResult=api({action:"coachSignIn",email:admin,code});
+assert(loginResult.ok);cache.clear();
+const readMonth=()=>api({action:"coachMonth",token:loginResult.value,month:"2099-03"});
+assert(readMonth().ok);
+const saved=ctx.sheetBook_;
+ctx.sheetBook_=()=>{throw Error("Temporary calendar problem")};
+assert.equal(readMonth().message,"Temporary calendar problem");
+ctx.sheetBook_=saved;
+assert(readMonth().ok);
+const entry=JSON.parse(settings.get("DKK_COACH_SESSIONS_V1"))[0];
+assert(Math.abs(entry.until-Date.now()-30*86400000)<60000);
+entry.until=Date.now()-1;
+settings.set("DKK_COACH_SESSIONS_V1",JSON.stringify([entry]));
+assert(!readMonth().ok);
+console.log("Durable coach sign-in, retry, revocation, expiration and API checks passed");
