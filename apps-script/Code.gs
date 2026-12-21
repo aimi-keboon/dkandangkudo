@@ -699,7 +699,16 @@ function portalUrl_(){return "https://script.google.com/macros/s/AKfycbzDm56Ejwk
 function records_(book,name,width){
   const sheet=book.getSheetByName(name);
   if(!sheet)throw Error("Please contact the stable for setup.");
-  return sheet.getLastRow()<2?[]:sheet.getRange(2,1,sheet.getLastRow()-1,width).getValues();
+  const rows=sheet.getLastRow()<2?[]:sheet.getRange(2,1,sheet.getLastRow()-1,width).getValues();
+  if(name===LESSONS_)for(const row of rows){
+    if(typeof row[2]!=="string")continue;
+    // Imported local timestamps have no zone. Never infer a day/month ordering.
+    const match=row[2].trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})(?::00)?$/);
+    if(!match)continue;
+    const stamp=rideStart_(match[1],match[2].padStart(5,"0"));
+    if(Number.isFinite(+stamp)&&Utilities.formatDate(stamp,RIDE_ZONE,"yyyy-MM-dd")===match[1])row[2]=stamp;
+  }
+  return rows;
 }
 function paidPackage_(r){
   return r[14]==="student-package" && r[3]==="Paid" && r[17] && r[15] &&
@@ -946,7 +955,8 @@ function coachMonth(token,month){
   const book=sheetBook_();
   if(!book.getSheetByName(LESSONS_))throw Error("Riding Sessions is missing. Run setupPaidRides in Apps Script and retry.");
   const sessions=records_(book,LESSONS_,LESSON_HEADERS_.length).filter(s=>s[3]!=="Cancelled");
-  const orders=new Map(records_(book,DKK.bookings,OUT_HEADERS.length).filter(o=>o[14]==="student-package").map(o=>[o[1],o]));
+  const payments=records_(book,DKK.bookings,OUT_HEADERS.length);
+  const orders=new Map(payments.filter(o=>o[14]==="student-package").map(o=>[o[1],o]));
   const members=new Map();
   for(const r of records_(book,DKK.membership,MEM_HEADERS.length)){
     const key=String(r[6]).toLowerCase();
@@ -980,6 +990,18 @@ function coachMonth(token,month){
     if(!days[start.slice(0,10)])continue;
     days[start.slice(0,10)].rides.push({id:String(s[0]),order:String(s[1]),start,status:String(s[3]),
       name:names.get(s[1]+"/"+s[8])||"Rider",email:String(s[7]),started:+s[2]<=Date.now()});
+  }
+  // Earlier paid rides have a linked calendar event but no session ledger row.
+  const recorded=new Set(sessions.map(s=>s[4]));
+  const legacy=new Map(payments.filter(r=>r[14]==="riding-booking"&&r[3]==="Paid"&&r[27]&&
+    !/cancel|refund/i.test(String(r[2]))).map(r=>[r[27],r]));
+  for(const e of events){
+    const order=legacy.get(e.getId());
+    if(!order||recorded.has(e.getId())||!e.getTitle().endsWith(" · "+order[1]))continue;
+    const start=coachStamp_(e.getStartTime()),entry=days[start.slice(0,10)];
+    if(entry)entry.rides.push({id:String(order[1]),order:String(order[1]),start,status:String(order[2]),
+      name:String(order[4])+(Number(order[7])>1?" · "+order[7]+" riders":""),email:String(order[6]),
+      started:+e.getStartTime()<=Date.now(),readOnly:true});
   }
   for(const d of Object.values(days))d.rides.sort((a,b)=>a.start.localeCompare(b.start));
   return {month,today,days,people:people.reverse(),blocks,hours:DKK.oneHourSlots};
@@ -1025,6 +1047,8 @@ function coachChange(token,req){
     if(action!=="cancel"&&!records_(book,DKK.bookings,OUT_HEADERS.length).some(o=>o[1]===s[1]&&paidPackage_(o)))
       throw Error("Check payment before continuing.");
     if(action==="move"&&!free_(start,events,active,s[7]))throw Error("That time is unavailable for this rider.");
+    if(action==="approve"&&rideStart_(req.start.slice(0,10),"12:00").getUTCDay()===1)
+      throw Error("Closed on Mondays. Move the booking to another day.");
     const status=changes[action],date=action==="move"?start:s[2];
     if(action!=="cancel"&&s.slice(4,7).includes("Pending"))throw Error("Initial calendar or email delivery is pending. Retry after payment sync.");
     const event=s[4]&&s[4]!=="Pending"?cal.getEventById(String(s[4])):null;
@@ -1069,7 +1093,7 @@ function coachChange(token,req){
 const COACH_HTML_ = `<!doctype html><html lang="en"><head><base target="_top"><title>DKK · Coach login</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta charset="utf-8">
 <style>
 *{box-sizing:border-box}body{background:#f7f6f1;color:#19281f;font:16px/1.45 system-ui,sans-serif;margin:0}
-main{margin:auto;max-width:760px;padding:16px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+main{margin:auto;max-width:1060px;padding:16px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 a{color:#20533b;font-weight:700}header a{text-decoration:none;font-size:19px;letter-spacing:-.6px}
 section{background:white;border:1px solid #e1e6dd;border-radius:20px;padding:clamp(14px,4vw,26px);margin:12px 0;box-shadow:0 6px 20px #14372808}
 h1,h2{line-height:1.15;letter-spacing:-.04em;margin:6px 0 14px}h2{font-size:20px;margin:10px 0}
@@ -1104,15 +1128,19 @@ button:disabled{background:#f5f5f2;color:#979e95;cursor:default}
 <div id="dashboard" hidden>
 <section>
 <div class="row"><span class="kicker">STABLE CALENDAR · MYT</span><button id="refresh">Refresh</button></div>
+<div id="nextRide"></div><div id="agenda"></div>
+</section>
+<div class="schedule"><section>
 <div class="row"><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button></div>
-<div id="days"></div><small>Gold marks booked days. The smaller number shows how many rides are booked.</small>
+<div id="days"></div><small>Gold marks bookings. Mondays are closed.</small></section>
+<section><span class="kicker">SESSIONS FOR THE DAY</span>
 <div class="row"><h2 id="date"></h2><button id="today">Today</button></div>
-<div id="rides"></div>
-<details><summary>Manage availability</summary>
+<small id="summary"></small><div id="rides"></div>
+<details id="availability"><summary>Manage availability</summary>
 <small id="open"></small>
 <label for="hour">Block an empty hour or day</label><select id="hour"></select>
 <button id="block" class="action">Block availability</button><div id="blocks"></div>
-</details></section>
+</details></section></div>
 <section><span class="kicker">STUDENT RECORDS</span><h2>Riders &amp; payments</h2>
 <input id="search" type="search" aria-label="Find rider or order" placeholder="Search name, email or order">
 <small>Totals cover the entire order. Membership reflects the latest payment sync.</small><div id="list"></div></section>
@@ -1128,6 +1156,26 @@ summary{cursor:pointer;font-weight:700;color:#20533b}
 #days small{color:inherit;margin:0;font-size:11px}
 #list{max-height:60vh;overflow:auto}
 input,select{max-width:100%;min-width:0}
+#date{scroll-margin-top:14px}#login,#retry{max-width:520px;margin:22px auto}
+.schedule,#agenda{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.schedule section{min-width:0;margin:0}
+#nextRide{margin:12px 0;padding:14px 18px;background:#194b36;color:white;border-radius:16px;overflow-wrap:anywhere}
+#nextRide strong{display:block;font-size:1.18rem}#nextRide .kicker{color:#e6cb94}
+#agenda button{padding:6px 10px;text-align:left;font-size:14px;background:#edf3eb;color:#204c37;border-radius:10px;overflow-wrap:anywhere}
+#agenda .entry{background:white;border-radius:0;border-top:1px solid #e2e6de}
+#agenda small{margin:4px 0;font-size:13px}
+#days>span{color:#59665c;font-weight:650;font-size:12px}
+#days button{min-width:0;min-height:48px;font-size:15px}
+#days small{font-size:clamp(9px,2.5vw,11px);font-weight:500}
+#days button.closed,#days button.busy{background:#f3f2ed;color:#6b685e}
+#days button.closed small{color:#94442f}
+#days button[aria-current=date]{outline:2px solid #387755;outline-offset:-2px}
+#days button[aria-pressed=true],#days button[aria-pressed=true] small{background:#184934;color:white}
+.slot{padding:11px 0;border-top:1px solid #e1e6dd;font-size:14px}
+.slot article{border:none;padding:10px 0 0}.slot small{margin:3px 0}
+.tag{padding:4px 9px;background:#f3f2ed;border-radius:16px;color:#595849;font-size:12px;white-space:nowrap}
+.available{background:#e7f1e7;color:#20533b}
+@media(max-width:780px){.schedule{grid-template-columns:1fr;gap:10px}main{padding:10px}#agenda{gap:8px}#agenda button{font-size:13px}#days{gap:3px}}
 </style><script>
 const el=id=>document.getElementById(id);
 const endpoint='https://script.google.com/macros/s/AKfycbzDm56EjwkL8YZOpj6QiUJW3RRKGD9P7KAPIwXt4L7vbrRtP_bkitQiiew4XDn3WBAL/exec';
@@ -1165,12 +1213,12 @@ function storage(type,k,value){
  }catch(e){return false}
 }
 function signedOut(){
- token='';data=null;day='';
+ token='';data=null;day='';agendaDays={};
  storage('localStorage',key,null);storage('sessionStorage',pending,null);
  el('dashboard').hidden=el('exit').hidden=el('verify').hidden=el('retry').hidden=true;
  el('login').hidden=el('request').hidden=false;
  el('request').reset();el('verify').reset();el('search').value='';
- for(const id of ['rides','blocks','days','list','date','open','hour','month'])el(id).replaceChildren();
+ for(const id of ['agenda','nextRide','summary','rides','blocks','days','list','date','open','hour','month'])el(id).replaceChildren();
 }
 function verifyStep(email){
  el('email').value=email;el('sentTo').textContent='Code sent to the registered coach inbox for '+email+'.';
@@ -1237,6 +1285,7 @@ function change(req,question){
  if(!confirm(question))return;
  task(async()=>{
    const result=await call('coachChange',token,req);
+   agendaDays={};
    try{await load(data.month)}catch(e){throw Error(result+'. Refresh failed. '+e.message)}
    return result;
  });
@@ -1249,20 +1298,82 @@ function move(n){
 }
 el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);
 el('today').onclick=()=>task(async()=>{day='';await load('')});
-el('refresh').onclick=()=>move(0);
+el('refresh').onclick=()=>{agendaDays={};move(0)};
+const mondayClosed=k=>dateOf(k).getUTCDay()===1;
+const nextDate=k=>new Date(+dateOf(k)+86400000).toISOString().slice(0,10);
+const stamp=(k,h)=>Date.parse(k+'T'+h+':00+08:00');
+function clock(t){
+ const h=Number(t.slice(0,2));
+ return (h%12||12)+':'+t.slice(3,5)+(h<12?' am':' pm');
+}
+const timeRange=t=>clock(t)+' – '+clock(String(+t.slice(0,2)+1).padStart(2,'0')+':00');
+const countText=n=>n+' ride'+(n===1?'':'s');
+const awaitingRide=r=>/^Awaiting|^Pending/.test(r.status);
+let agendaDays={};
+function showDate(k){
+ if(data.days[k])select(k);
+ else task(async()=>{day=k;await load(k.slice(0,7))});
+}
+function renderAgenda(){
+ const keys=[data.today,nextDate(data.today)],now=Date.now();
+ const upcoming=keys.flatMap(k=>mondayClosed(k)?[]:agendaDays[k]?.rides||[])
+   .filter(r=>!['Attended','No-show','Cancelled'].includes(r.status)&&stamp(r.start.slice(0,10),r.start.slice(-5))+3600000>now)
+   .sort((a,b)=>a.start.localeCompare(b.start));
+ const hero=el('nextRide');hero.replaceChildren();
+ if(upcoming.length){
+   const first=upcoming[0],k=first.start.slice(0,10),hour=first.start.slice(-5);
+   put(hero,'span',stamp(k,hour)<=now?'IN PROGRESS':'NEXT SESSION').className='kicker';
+   put(hero,'strong',(k===data.today?'Today':'Tomorrow')+' · '+timeRange(hour));
+   put(hero,'div',upcoming.filter(r=>r.start===first.start).map(r=>r.name).join(', '));
+ }else{
+   put(hero,'span','STABLE SCHEDULE').className='kicker';
+   put(hero,'strong',mondayClosed(data.today)?'Closed today · Monday':!agendaDays[keys[1]]?'No more sessions today':'No upcoming sessions today or tomorrow');
+ }
+ const panel=el('agenda');panel.replaceChildren();
+ keys.forEach((k,i)=>{
+   const info=agendaDays[k],card=put(panel,'div','');
+   button(card,(i?'Tomorrow':'Today')+' · '+fmt(k,{month:'short',day:'numeric'}),()=>showDate(k));
+   if(!info){put(card,'small','Tap to load this day');return}
+   put(card,'small',mondayClosed(k)?'Closed · Monday':countText(info.rides.length));
+   for(const r of info.rides){
+     const line=button(card,'',()=>showDate(k),'entry');
+     put(line,'strong',clock(r.start.slice(-5))+' · '+r.name);
+     put(line,'small',r.status);
+   }
+ });
+}
 async function load(month){
  const session=token,result=await call('coachMonth',session,month);
  if(!session||token!==session)return;
+ if(day===data?.today&&result.today!==data.today&&result.days[result.today])day=result.today;
  if(!result?.days)throw Error('Calendar data unavailable. Check the spreadsheet and retry.');
  data=result;
+ const tomorrow=nextDate(data.today);
+ if(!agendaDays[data.today]||data.days[data.today])agendaDays={};
+ for(const k of [data.today,tomorrow])if(data.days[k])agendaDays[k]=data.days[k];
+ if(!agendaDays[tomorrow]||!agendaDays[data.today]){
+   const missing=!agendaDays[data.today]?data.today:tomorrow;
+   try{
+     const extra=await call('coachMonth',session,missing.slice(0,7));
+     if(token!==session)return;
+     for(const k of [data.today,tomorrow])if(extra.days[k])agendaDays[k]=extra.days[k];
+   }catch(e){if(String(e.message).includes('session expired'))throw e}
+ }
+ if(token!==session)return;
+ renderAgenda();
  el('dashboard').hidden=el('exit').hidden=false;el('login').hidden=true;
  const first=data.month+'-01',grid=el('days');
  el('month').textContent=fmt(first,{month:'long',year:'numeric'});grid.replaceChildren();
- for(const d of ['Mo','Tu','We','Th','Fr','Sa','Su'])put(grid,'span',d);
- for(const [k,entry] of Object.entries(data.days)){
-   const b=button(grid,+k.slice(-2),()=>select(k),entry.rides.length?'mine':'');b.dataset.day=k;b.setAttribute('aria-label',k+' · '+entry.rides.length+' booked');
-   if(k===first)b.style.gridColumnStart=(dateOf(k).getUTCDay()+6)%7+1;
-   if(entry.rides.length)put(b,'small',String(entry.rides.length));
+ for(const d of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])put(grid,'span',d);
+ for(let i=0;i<(dateOf(first).getUTCDay()+6)%7;i++)put(grid,'span','');
+ for(const k of Object.keys(data.days).sort()){
+   const entry=data.days[k],booked=entry.rides.length;
+   const label=mondayClosed(k)?'Closed':booked?countText(booked):k<data.today?'':entry.open.length?'Open':'Busy';
+   const style=mondayClosed(k)?'closed':booked?'mine':!entry.open.length?'busy':'';
+   const b=button(grid,'',()=>{select(k);if(window.matchMedia?.('(max-width:780px)').matches)el('date').scrollIntoView({block:'start',behavior:'smooth'});},style);
+   put(b,'strong',+k.slice(-2));put(b,'small',label);
+   b.dataset.day=k;b.setAttribute('aria-label',k+' · '+label);
+   if(k===data.today)b.setAttribute('aria-current','date');
  }
  select(data.days[day]?day:data.days[data.today]?data.today:first);people();el('retry').hidden=true;
 }
@@ -1271,40 +1382,59 @@ function select(k){
  document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
  el('date').textContent=fmt(k,{weekday:'short',month:'short',day:'numeric'});
  const info=data.days[k],root=el('rides');root.replaceChildren();
- if(!info.rides.length)put(root,'small','No rides scheduled.');
- for(const r of info.rides){
-   const card=put(root,'article','');
-   put(card,'strong',r.start.slice(-5)+' · '+r.name);
-   put(card,'small',r.status+' · '+r.email+' · '+r.order);
-   const bar=put(card,'div','');bar.className='actions';
-   function act(action,label,question,style=''){
-     button(bar,label,()=>change({...r,action},question+' '+r.name+' · '+r.start+' MYT?'),style);
-   }
-   if(!r.started&&r.status.startsWith('Awaiting'))act('approve','Approve','Confirm and email');
-   if(r.started&&r.status!=='Attended')act('attend','Attended','Mark attended for');
-   if(r.started&&r.status!=='No-show')act('miss','No-show','Keep the session charged and mark absent for','secondary');
-   if(r.status==='Attended')continue;
-   const form=document.createElement('div');form.hidden=true;
-   button(bar,'Reschedule',()=>form.hidden=!form.hidden,'secondary');
-   act('cancel','Cancel ride','Return one credit and email','cancel');
-   card.append(form);
-   const date=put(form,'input','');date.type='date';date.min=data.today;date.value=k<data.today?data.today:k;date.setAttribute('aria-label','New date');
-   const hour=put(form,'select','');hour.setAttribute('aria-label','New hour');
-   hour.replaceChildren(...data.hours.map(t=>new Option(t,t)));hour.value=r.start.slice(-5);
-   button(form,'Move and confirm',()=>{
-     if(!date.reportValidity()||!date.value)return;
-     change({...r,action:'move',day:date.value,time:hour.value},'Move '+r.name+' to '+date.value+' at '+hour.value+' MYT and email them?');
-   });
+ const waiting=info.rides.filter(awaitingRide).length;
+ el('summary').textContent=mondayClosed(k)?'Closed every Monday'+(info.rides.length?' · Review existing bookings':''):
+   countText(info.rides.length)+' · '+waiting+' awaiting approval · '+info.open.length+' hours with spaces';
+ const hours=mondayClosed(k)?[]:data.hours;
+ const times=[...new Set([...hours,...info.rides.map(r=>r.start.slice(-5))])].sort();
+ for(const time of times){
+   const list=info.rides.filter(r=>r.start.endsWith(time));
+   const enabled=!mondayClosed(k)&&info.open.includes(time);
+   const ended=stamp(k,time)+3600000<=Date.now();
+   const block=data.blocks.some(b=>b.start<=k+' '+time&&b.end>k+' '+time);
+   const state=mondayClosed(k)?'Closed':ended?'Past':list.length>=3?'Full':block?'Blocked':enabled?'Open':stamp(k,time)<=Date.now()?'Started':'Busy';
+   const slot=put(root,'div','');slot.className='slot';
+   const row=put(slot,'div','');row.className='row';
+   put(row,'strong',timeRange(time));
+   put(row,'span',state+' · '+(list.some(r=>r.readOnly)?countText(list.length):list.length+'/3')).className=enabled?'tag available':'tag';
+   for(const r of list)rideCard(slot,r,k);
  }
- el('open').textContent=info.open.length?'Hours with spaces · '+info.open.join(', '):'No openings.';
- el('hour').replaceChildren(new Option('Full riding day','day'),...info.open.filter(t=>!info.rides.some(r=>r.start.endsWith(t))).map(t=>new Option(t,t)));
- el('block').disabled=k<data.today||dateOf(k).getUTCDay()===1;
+ el('availability').hidden=mondayClosed(k)||k<data.today;
+ el('open').textContent=info.open.length?'Only empty hours can be blocked.':'No open hours.';
+ el('hour').replaceChildren(new Option('Full riding day','day'),...info.open.filter(t=>!info.rides.some(r=>r.start.endsWith(t))).map(t=>new Option(timeRange(t),t)));
+ el('block').disabled=mondayClosed(k)||k<data.today||!info.open.length;
  el('blocks').replaceChildren();
  for(const b of data.blocks.filter(b=>b.start.startsWith(k))){
    const row=put(el('blocks'),'div',b.start.slice(-5)+' – '+b.end.slice(-5));row.className='row';
    button(row,'Unblock',()=>change({action:'unblock',id:b.id},'Remove this calendar block?'));
  }
 }
+function rideCard(root,r,k){
+   const card=put(root,'article','');
+   put(card,'strong',r.name);
+   put(card,'small',r.status+' · '+r.email+' · '+r.order);
+   if(r.readOnly){put(card,'small','Earlier booking · manage in the original record');return}
+   const bar=put(card,'div','');bar.className='actions';
+   function act(action,label,question,style=''){
+     button(bar,label,()=>change({...r,action},question+' '+r.name+' · '+r.start+' MYT?'),style);
+   }
+   if(!mondayClosed(k)&&!r.started&&awaitingRide(r))act('approve','Approve','Confirm and email');
+   if(r.started&&r.status!=='Attended')act('attend','Attended','Mark attended for');
+   if(r.started&&r.status!=='No-show')act('miss','No-show','Keep the session charged and mark absent for','secondary');
+   if(r.status==='Attended')return;
+   const form=document.createElement('div');form.hidden=true;
+   button(bar,'Reschedule',()=>form.hidden=!form.hidden,'secondary');
+   act('cancel','Cancel ride','Return one credit and email','cancel');
+   card.append(form);
+   const date=put(form,'input','');date.type='date';date.min=data.today;date.value=k<data.today?data.today:k;date.setAttribute('aria-label','New date');
+   date.onchange=()=>date.setCustomValidity(date.value&&mondayClosed(date.value)?'Closed every Monday. Choose another date.':'');
+   const hour=put(form,'select','');hour.setAttribute('aria-label','New hour');
+   hour.replaceChildren(...data.hours.map(t=>new Option(timeRange(t),t)));hour.value=r.start.slice(-5);
+   button(form,'Move and confirm',()=>{
+     date.onchange();if(!date.reportValidity()||!date.value)return;
+     change({...r,action:'move',day:date.value,time:hour.value},'Move '+r.name+' to '+date.value+' at '+hour.value+' MYT and email them?');
+   });
+ }
 el('block').onclick=()=>change({action:'block',day,time:el('hour').value},'Block '+day+' · '+el('hour').selectedOptions[0].textContent+'?');
 function people(){
  const query=el('search').value.toLowerCase().trim(),list=el('list');list.replaceChildren();
@@ -1319,6 +1449,11 @@ function people(){
  if(!list.childElementCount)put(list,'small','No matching orders.');
 }
 el('search').oninput=people;
+window.addEventListener('focus',()=>{
+ if(token&&data&&!busy&&!el('dashboard').hidden&&!document.querySelector('#rides input:focus, #rides select:focus, #rides .actions + div:not([hidden])')){
+   agendaDays={};move(0);
+ }
+});
 resume();
 </script></body></html>
 `;
@@ -1339,7 +1474,7 @@ button:disabled{background:#f5f5f2;color:#979e95;cursor:default}
 .row button,header button{width:auto;min-width:42px;color:#20533b;background:#eff4ed}
 #days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:14px;margin:8px 0}
 #days button{color:#20533b;background:#e7f1e7;padding:0;border-radius:10px;min-height:38px}
-#days button:disabled{color:#abb0a9;background:#fafaf8}
+#days button.closed{background:#f4efe9!important;color:#875043!important;font-size:13px}#days .closed small{font-size:10px;color:inherit;margin:0}#days button:disabled{color:#abb0a9;background:#fafaf8}
 #days button[aria-pressed=true]{background:#20533b;color:white}
 #days .mine{box-shadow:inset 0 -4px #c29238}
 #status{font-weight:600;color:#20533b;overflow-wrap:anywhere;position:sticky;top:0;background:#f7f6f1;z-index:1}
@@ -1412,16 +1547,22 @@ async function loadMonth(month){
   const first=data.month+'-01';
   el('month').textContent=fmt(first,{month:'long',year:'numeric'});
   const grid=el('days');grid.replaceChildren();
-  for(const word of ['Mo','Tu','We','Th','Fr','Sa','Su']){
+  for(const word of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']){
     const span=document.createElement('span');span.textContent=word;grid.append(span);
   }
   const booked=data.plans.flatMap(p=>p.booked.map(b=>({...b,label:p.label}))).sort((a,b)=>a.start.localeCompare(b.start));
-  for(const [key,slots] of Object.entries(data.days)){
+  for(let i=0;i<(dateOf(first).getUTCDay()+6)%7;i++)grid.append(document.createElement('span'));
+  for(const key of Object.keys(data.days).sort()){
+    const monday=dateOf(key).getUTCDay()===1;
+    if(monday)data.days[key]=[];
+    const slots=data.days[key];
     const b=document.createElement('button');b.textContent=+key.slice(-2);b.disabled=!slots.length;
-    if(key===first)b.style.gridColumnStart=(dateOf(first).getUTCDay()+6)%7+1;
+    if(monday){
+      b.className='closed';const label=document.createElement('small');label.textContent='Closed';b.append(label);
+    }
     const mine=booked.some(s=>s.start.startsWith(key));
-    if(mine)b.className='mine';
-    b.setAttribute('aria-label',key+(mine?' · your ride':'')+' · '+slots.length+' openings');
+    if(mine)b.classList.add('mine');
+    b.setAttribute('aria-label',key+(monday?' · closed Monday':'')+(mine?' · your ride':'')+' · '+slots.length+' openings');
     b.dataset.day=key;b.onclick=()=>selectDay(key);grid.append(b);
   }
   el('rides').replaceChildren();
@@ -1431,13 +1572,13 @@ async function loadMonth(month){
     p.textContent=fmt(b.start.slice(0,10),{dateStyle:'medium'})+' · '+range(b.start.slice(-5));
     small.textContent=b.label+' · '+b.status;p.append(small);el('rides').append(p);
   }
-  selectDay(data.days[day]?.length?day:Object.keys(data.days).find(k=>data.days[k].length)||'');
+  selectDay(data.days[day]?.length?day:Object.keys(data.days).sort().find(k=>data.days[k].length)||'');
 }
 function selectDay(key){
   const current=data.plans.find(p=>p.id===el('plan').value);
   const usable=k=>current.left && data.days[k]?.length;
   document.querySelectorAll('#days button').forEach(b=>b.disabled=!usable(b.dataset.day));
-  day=key=usable(key)?key:Object.keys(data.days).find(usable)||'';
+  day=key=usable(key)?key:Object.keys(data.days).sort().find(usable)||'';
   document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===key)));
   const p=data.plans.find(p=>p.id===el('plan').value);
   el('balance').textContent=p.id+' · '+p.left+' session(s) left';
