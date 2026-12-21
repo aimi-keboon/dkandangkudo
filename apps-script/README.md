@@ -1,5 +1,15 @@
 # D'Kandang Kudo — Riding lessons
 
+## Single coach
+
+Use **Coach login** in the website navigation or open the deployed web app with `?view=coach`. The only coach is the holder of the mailbox configured in `DKK_ADMIN_EMAIL`. Use an individual mailbox and protect it with two-step verification. Do not use a group address. The coach does not need a paid package, a Google Sheet login or a shared PIN. Each 10-character email code is single use with five attempts in ten minutes. Sign out after use. Sessions last up to one hour.
+
+- Review bookings by month or day. Search student records by name, email or booking reference. Payment totals cover the entire order. Membership status is from the most recent sync.
+- Approve a request or move it to an available hour. Moving confirms the booking and keeps the same credit. Cancel to release the hold and return one credit. Those actions email the rider. A failed email requires manual follow-up. If a calendar edit fails, check both Calendar and Riding Sessions before retrying.
+- Mark attendance once the start time has passed. Attended and No-show both consume the original credit. To offer a replacement for a no-show, move the lesson or cancel it to let the rider choose another time. Attendance changes alone do not send emails.
+- Block a free hour or a free riding day on the stable calendar. Move overlapping appointments first. Only blocks created by this dashboard can be removed here. Other events still block overlapping slots.
+- Update the existing deployment in place. Test coach email delivery, Calendar permissions and the public URL with the stable account before relying on the dashboard.
+
 ## Paid student calendar
 
 Use the existing web app and payment trigger owner. Keep the same deployment URL. The portal is part of Code.gs. Deploy it before publishing the new website. The deployment steps below include the required private properties.
@@ -9,7 +19,7 @@ Use the existing web app and payment trigger owner. Keep the same deployment URL
 - A verified new student-package order provides one login per unique rider email. The payer receives the order receipt, and riders with other addresses receive separate invitations. A rider with the payer email uses the receipt link. Codes expire after ten minutes and five guesses. Sessions expire in an hour or earlier if Google evicts the cache.
 - Credits per rider are 1 for a single class, 5 or 10 for lessons. All purchases under the same rider email appear in one account. Historical orders are excluded to avoid restoring spent credits. Reconcile any existing balances separately before transferring them. Refresh old forms before purchase. Previously paid legacy packages keep their original credit rules.
 - Riding Bookings Z–AB tracks delivery. Outride Riders I–J holds login email and invitation delivery. Riding Sessions records each request, its Calendar event ID and email delivery. Each hour has three places. Each rider can reserve one place per hour, even with multiple packages. Pending requests consume a session immediately. A script lock protects simultaneous reservations. Calendar and email failures retry on payment sync. Review Executions and pending fields for repeated failures. An interruption between sending and recording delivery can repeat an email.
-- To approve, set the session status to Confirmed and tell the rider. To release a booking, set status to Cancelled and remove its Calendar hold. Both steps are necessary. Never move a hold alone. For a refund, handle Stripe separately, mark Payment Status Refunded and clear any future holds and sessions as above. Refunds are not polled. Restrict editing of emails and rider numbers to trusted staff.
+- For refunds, handle Stripe separately, cancel future sessions in Coach login and mark the order Refunded. Refunds are not polled. Restrict editing of emails and rider numbers to trusted staff.
 - Run node apps-script/paid-rides.test.cjs for offline checks. Only Code.gs goes into Apps Script.
 
 ## Current services (MYR, per rider)

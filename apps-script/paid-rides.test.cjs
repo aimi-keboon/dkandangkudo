@@ -201,3 +201,65 @@ annualSub.status="past_due";ctx.syncMemberships_(memSheet);assert.equal(memRows[
 annualSub.status="canceled";ctx.syncMemberships_(memSheet);assert.equal(memRows[0][2],"Inactive");
 assert.equal(orderRows.length,1);
 console.log("Annual checkout, duplicate prevention, renewal and cancellation checks passed");
+
+// Verify separate coach credentials, calendar edits and rider credit accounting.
+const coachHtml=vm.runInContext("COACH_HTML_",ctx);
+new vm.Script(coachHtml.split("<script>")[1].split("</script>")[0]);
+let admin="coach@example.org",code="",notices=[];
+ctx.props_=()=>({getProperty:k=>k==="DKK_ADMIN_EMAIL"?admin:""});
+ctx.MailApp.sendEmail=(to,subject,body)=>{
+  if(!body){notices.push(to);return;}
+  assert.equal(to,admin);code=body.match(/[A-F0-9]{10}/)[0];
+};
+ctx.coachCode("student@example.org");assert.equal(code,"");
+ctx.coachCode(admin);assert(code);
+assert.throws(()=>ctx.coachSignIn(admin,"wrong"),/Invalid/);
+const coach=ctx.coachSignIn(admin,code);
+assert.throws(()=>ctx.coachSignIn(admin,code),/new code/);
+cache.set("login"+token,"student@example.org");
+assert.throws(()=>ctx.coachMonth(token,""),/expired/);
+assert.throws(()=>ctx.coachChange(token,{action:"block"}),/expired/);
+assert.throws(()=>ctx.studentMonth(coach,""),/expired/);
+const sample=[["SES1",annualId,start,"Awaiting stable confirmation","event1",new Date(),new Date(),example.email,1]];
+const coachBook={getSheetByName:n=>n==="Riding Sessions"?{...mockSheet(sample),
+ getRange:(n,c)=>({getValues:()=>sample.map(r=>r.slice()),setValues:([pair])=>sample[n-2].splice(c-1,2,...pair)})}:annualBook.getSheetByName(n)};
+ctx.sheetBook_=()=>coachBook;
+orderRows[0][3]="Paid";orderRows[0][17]=new Date();
+const agenda=[];
+cal.getEvents=(s,e)=>agenda.filter(a=>+a.getStartTime()<+e&&+a.getEndTime()>+s);
+cal.getEventById=id=>agenda.find(a=>a.getId()===id);
+let eventIndex=0;
+cal.createEvent=(title,s,e)=>{
+ const id="event"+(++eventIndex),tags={};
+ const item={getId:()=>id,getTitle:()=>title,getStartTime:()=>s,getEndTime:()=>e,
+   setTime:(from,to)=>{s=from;e=to},setTitle:v=>title=v,setVisibility(){},getDescription:()=>"",setDescription(){},
+   setTag:(k,v)=>tags[k]=v,getTag:k=>tags[k],deleteEvent:()=>agenda.splice(agenda.indexOf(item),1)};
+ agenda.push(item);return item;
+};
+cal.createEvent("DKK · Paid hold · SES1",start,new Date(+start+3600000));
+const dashboard=()=>ctx.coachMonth(coach,"2099-03");
+const action=(a,extra={})=>ctx.coachChange(coach,{...dashboard().days[day].rides[0],action:a,...extra});
+assert.equal(dashboard().people[0].left,4);
+const initial=dashboard().days[day].rides[0];
+action("approve");assert.equal(sample[0][3],"Confirmed");
+assert.throws(()=>ctx.coachChange(coach,{...initial,action:"cancel"}),/changed/);
+assert.throws(()=>action("attend"),/attendance/);
+assert.throws(()=>action("block",{day,time:"day"}),/overlap/);
+assert.throws(()=>action("unblock",{id:"event1"}),/dashboard blocks/);
+action("block",{day,time:"10:00"});
+assert(!dashboard().days[day].open.includes("10:00"));
+assert.throws(()=>action("move",{day,time:"10:00"}),/unavailable/);
+action("unblock",{id:dashboard().blocks[0].id});
+action("move",{day,time:"10:00"});
+assert.equal(+agenda[0].getStartTime(),+ctx.rideStart_(day,"10:00"));
+assert.equal(dashboard().people[0].left,4);
+action("cancel");assert.equal(agenda.length,0);
+assert.equal(dashboard().people[0].left,5);assert.equal(notices.length,3);
+const yesterday=ctx.rideStart_("2020-01-04","09:00");
+const oldEvent=cal.createEvent("DKK · Confirmed · SES2",yesterday,new Date(+yesterday+3600000));
+sample.push(["SES2",annualId,yesterday,"Confirmed",oldEvent.getId(),new Date(),new Date(),example.email,1]);
+ctx.coachChange(coach,{action:"attend",id:"SES2",start:"2020-01-04 09:00",status:"Confirmed"});
+assert.equal(sample[1][3],"Attended");assert.equal(dashboard().people[0].left,4);
+admin="changed@example.org";assert.throws(dashboard,/expired/);
+admin="coach@example.org";ctx.coachLogout(coach);assert.throws(dashboard,/expired/);
+console.log("Single-coach authentication, schedule, attendance, notifications and credit checks passed");

@@ -349,7 +349,12 @@ function expire_(id) {
   try{stripe_("post","/checkout/sessions/"+encodeURIComponent(id)+"/expire",{});}
   catch(err){console.warn("Could not expire untracked checkout: "+err.message);}
 }
-function doGet(){return HtmlService.createHtmlOutput(PORTAL_HTML_).setTitle("DKK · Student calendar").addMetaTag("viewport","width=device-width, initial-scale=1");}
+function doGet(e){
+  const coach=!!(e&&e.parameter&&e.parameter.view==="coach");
+  return HtmlService.createHtmlOutput(coach?COACH_HTML_:PORTAL_HTML_)
+    .setTitle(coach?"DKK · Coach login":"DKK · Student calendar")
+    .addMetaTag("viewport","width=device-width, initial-scale=1");
+}
 function page_(message,url) {
   const safeUrl=url&&/^https:\/\/checkout\.stripe\.com\//.test(url)?url:"";
   const action=safeUrl?
@@ -860,6 +865,353 @@ function retrySessions_(book,orders){
     if(order)try{sendSession_(book,order,s,i+2);}catch(e){console.warn("Review session "+s[0]);}
   });
 }
+
+// Single-coach access is isolated from paid student sessions.
+function coachCode(email){
+  return locked_(()=>{
+    const admin=rideAdmin_().toLowerCase();
+    if(String(email).trim().toLowerCase()!==admin)return true;
+    const cache=CacheService.getScriptCache();
+    if(cache.get("coach.wait"))return true;
+    cache.put("coach.wait","1",60);
+    const pin=Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase();
+    cache.put("coach.pin",JSON.stringify({admin,pin,tries:5,until:Date.now()+600000}),600);
+    MailApp.sendEmail(admin,"DKK coach sign-in","Your private coach code is "+pin+". It expires in 10 minutes. Never share this code.");
+    return true;
+  });
+}
+function coachSignIn(email,code){
+  return locked_(()=>{
+    const cache=CacheService.getScriptCache(),state=JSON.parse(cache.get("coach.pin")||"null");
+    if(!state||state.admin!==rideAdmin_().toLowerCase()||state.admin!==String(email).trim().toLowerCase()||
+       !state.tries||state.until<=Date.now())throw Error("Check your email or request a new code.");
+    if(String(code).trim().toUpperCase()!==state.pin){
+      state.tries--;
+      cache.put("coach.pin",JSON.stringify(state),600);
+      throw Error("Invalid coach code.");
+    }
+    cache.remove("coach.pin");
+    const token=Utilities.getUuid()+Utilities.getUuid();
+    cache.put("coach.session."+token,state.admin,3600);
+    return token;
+  });
+}
+function requireCoach_(token){
+  if(typeof token!=="string"||token.length!==72||
+    CacheService.getScriptCache().get("coach.session."+token)!==rideAdmin_().toLowerCase())
+    throw Error("Coach session expired. Sign in again.");
+}
+function coachLogout(token){
+  if(typeof token==="string"&&token.length===72)CacheService.getScriptCache().remove("coach.session."+token);
+}
+function coachStamp_(d){return Utilities.formatDate(d,RIDE_ZONE,"yyyy-MM-dd HH:mm");}
+function coachBlockEvent_(e){return e.getTitle()==="DKK · Coach unavailable" && e.getTag("dkkCoachBlock")==="yes";}
+function coachMonth(token,month){
+  requireCoach_(token);
+  const today=Utilities.formatDate(new Date(),RIDE_ZONE,"yyyy-MM-dd");
+  month=month||today.slice(0,7);
+  if(typeof month!=="string"||!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))throw Error("Invalid month.");
+  const book=sheetBook_(), sessions=records_(book,LESSONS_,LESSON_HEADERS_.length).filter(s=>s[3]!=="Cancelled");
+  const orders=new Map(records_(book,DKK.bookings,OUT_HEADERS.length).filter(o=>o[14]==="student-package").map(o=>[o[1],o]));
+  const members=new Map();
+  for(const r of records_(book,DKK.membership,MEM_HEADERS.length)){
+    const key=String(r[6]).toLowerCase();
+    if(!members.has(key)||members.get(key).status!=="Active")members.set(key,{status:String(r[2]),billing:String(r[9])});
+  }
+  const people=[],names=new Map(),used=new Map();
+  for(const s of sessions){
+    const k=s[1]+"/"+s[8];used.set(k,(used.get(k)||0)+1);
+  }
+  for(const r of records_(book,DKK.riders,RIDER_HEADERS.length)){
+    const o=orders.get(r[0]);if(!o)continue;
+    const key=r[0]+"/"+r[1], email=String(r[8]).toLowerCase(), member=members.get(email);
+    names.set(key,String(r[2]));
+    people.push({name:String(r[2]),email,phone:String(r[3]),order:String(o[1]),product:RIDE_PRODUCTS[o[22]]||"Riding",
+      payment:String(o[3]),total:Number(o[9]),member:member?member.billing+" · "+member.status:"No membership",
+      left:paidPackage_(o)?Math.max(0,CREDITS_[o[22]]-(used.get(key)||0)):0});
+  }
+  const first=rideStart_(month+"-01","00:00"),n=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate();
+  const end=new Date(+first+n*86400000),events=rideCalendar_().getEvents(first,end);
+  const days={},blocks=[];
+  for(const e of events)if(coachBlockEvent_(e))blocks.push({id:e.getId(),start:coachStamp_(e.getStartTime()),end:coachStamp_(e.getEndTime())});
+  for(let i=1;i<=n;i++){
+    const day=month+"-"+String(i).padStart(2,"0");
+    days[day]={rides:[],open:[]};
+    if(day>=today&&rideStart_(day,"12:00").getUTCDay()!==1)
+      days[day].open=DKK.oneHourSlots.filter(t=>free_(rideStart_(day,t),events,sessions,""));
+  }
+  for(const s of sessions){
+    if(s[2]<first||s[2]>=end)continue;
+    const start=coachStamp_(s[2]);
+    days[start.slice(0,10)].rides.push({id:String(s[0]),order:String(s[1]),start,status:String(s[3]),
+      name:names.get(s[1]+"/"+s[8])||"Rider",email:String(s[7]),started:+s[2]<=Date.now()});
+  }
+  for(const d of Object.values(days))d.rides.sort((a,b)=>a.start.localeCompare(b.start));
+  return {month,today,days,people:people.reverse(),blocks,hours:DKK.oneHourSlots};
+}
+function coachChange(token,req){
+  requireCoach_(token);
+  return locked_(()=>{
+    requireCoach_(token);
+    const cal=rideCalendar_(),book=sheetBook_(),sheet=book.getSheetByName(LESSONS_);
+    const rows=records_(book,LESSONS_,LESSON_HEADERS_.length),active=rows.filter(s=>s[3]!=="Cancelled");
+    const action=req.action;
+    if(action==="unblock"){
+      const event=cal.getEventById(String(req.id));
+      if(!event||!coachBlockEvent_(event))throw Error("Only dashboard blocks can be removed here.");
+      event.deleteEvent();return "Availability restored.";
+    }
+    let start,end,events;
+    if(action==="block"||action==="move"){
+      const all=action==="block"&&req.time==="day";
+      if(typeof req.day!=="string"||!validRideDate_(req.day)||(!all&&!DKK.oneHourSlots.includes(req.time)))
+        throw Error("Select a valid riding day and hour.");
+      start=rideStart_(req.day,all?"07:00":req.time);
+      end=all?rideStart_(req.day,"19:00"):new Date(+start+3600000);
+      if(+end<=Date.now())throw Error("That time has passed.");
+      events=cal.getEvents(start,end);
+      if(action==="block"){
+        if(events.length||active.some(s=>+s[2]>=+start&&+s[2]<+end))
+          throw Error("Existing rides or calendar events overlap. Choose a free hour or move the rides first.");
+        const block=cal.createEvent("DKK · Coach unavailable",start,end);
+        try{block.setTag("dkkCoachBlock","yes");block.setVisibility(CalendarApp.Visibility.PRIVATE);}
+        catch(e){block.deleteEvent();throw e;}
+        return "Blocked on the stable calendar.";
+      }
+    }
+    const i=rows.findIndex(s=>s[0]===req.id),s=rows[i];
+    if(!s||s[3]==="Cancelled"||s[3]!==req.status||coachStamp_(s[2])!==req.start)
+      throw Error("Booking changed. Refresh the dashboard.");
+    const changes={approve:"Confirmed",move:"Confirmed",cancel:"Cancelled",attend:"Attended",miss:"No-show"};
+    if(!Object.prototype.hasOwnProperty.call(changes,action))throw Error("Invalid action.");
+    const past=+s[2]<=Date.now(),pending=s[3]==="Awaiting stable confirmation";
+    if((action==="approve"&&(!pending||past))||(["attend","miss"].includes(action)&&!past)||
+       (s[3]==="Attended"&&!["attend","miss"].includes(action)))throw Error("Check attendance and session time.");
+    if(action!=="cancel"&&!records_(book,DKK.bookings,OUT_HEADERS.length).some(o=>o[1]===s[1]&&paidPackage_(o)))
+      throw Error("Check payment before continuing.");
+    if(action==="move"&&!free_(start,events,active,s[7]))throw Error("That time is unavailable for this rider.");
+    const status=changes[action],date=action==="move"?start:s[2];
+    if(action!=="cancel"&&s.slice(4,7).includes("Pending"))throw Error("Initial calendar or email delivery is pending. Retry after payment sync.");
+    const event=s[4]&&s[4]!=="Pending"?cal.getEventById(String(s[4])):null;
+    if(event&&(!event.getTitle().endsWith(" · "+s[0])||+event.getStartTime()!==+s[2]))throw Error("Calendar hold changed. Check the stable calendar.");
+    if(!event&&action!=="cancel")throw Error("Restore the missing calendar hold first.");
+    const oldTitle=event&&event.getTitle(),oldDescription=event&&event.getDescription();
+    try{
+      if(event&&action!=="cancel"){
+        if(action==="move")event.setTime(start,end);
+        event.setTitle("DKK · "+status+" · "+s[0]);
+        event.setDescription(status+". See Riding Sessions for "+s[0]+".");
+      }
+      sheet.getRange(i+2,3,1,2).setValues([[date,status]]);
+      SpreadsheetApp.flush();
+    }catch(err){
+      if(event&&action!=="cancel"){
+        try{
+          if(action==="move")event.setTime(s[2],new Date(+s[2]+3600000));
+          event.setTitle(oldTitle);event.setDescription(oldDescription||"");
+        }catch(restoreError){console.warn("Check calendar for "+s[0]);}
+      }
+      throw Error("Update interrupted. Check Riding Sessions and Calendar before retrying.");
+    }
+    let result=status+" · "+coachStamp_(date)+" MYT";
+    if(action==="cancel"&&event){
+      try{event.deleteEvent();}catch(e){result+=". Remove the old hold manually in Google Calendar.";}
+    }
+    if(["approve","move","cancel"].includes(action)){
+      try{
+        if(!singleAddress_(s[7]))throw Error("Invalid email.");
+        const subject="DKK ride "+(action==="move"?"rescheduled":status.toLowerCase())+" | "+s[0];
+        const body=["D’Kandang Kudo Stable",subject,coachStamp_(date)+" (Malaysia time)",
+          action==="move"?"Previous time: "+req.start:action==="cancel"?"Your session credit has been restored. Sign in to choose another time.":RIDE_LOCATION,
+          portalUrl_(),"Stable phone: +60 19-258 4291"].join("\n");
+        MailApp.sendEmail({to:s[7],subject,body,htmlBody:rideEmailHtml_(subject,body),name:"D'Kandang Kudo Stable"});
+      }catch(e){result+=". Email failed. Please contact the rider.";}
+    }
+    return result;
+  });
+}
+
+const COACH_HTML_ = `<!doctype html><html lang="en"><head><base target="_top"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{background:#f7f6f1;color:#19281f;font:16px/1.45 system-ui,sans-serif;margin:0}
+main{margin:auto;max-width:760px;padding:16px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+a{color:#20533b;font-weight:700}header a{text-decoration:none;font-size:19px;letter-spacing:-.6px}
+section{background:white;border:1px solid #e1e6dd;border-radius:20px;padding:clamp(14px,4vw,26px);margin:12px 0;box-shadow:0 6px 20px #14372808}
+h1,h2{line-height:1.15;letter-spacing:-.04em;margin:6px 0 14px}h2{font-size:20px;margin:10px 0}
+small,.hint{display:block;color:#536457;font-size:14px;margin:8px 0}
+.kicker{font-size:12px;letter-spacing:.14em;font-weight:800;color:#20533b}
+button,input,select{font:inherit;width:100%;min-height:44px;border:1px solid #ccd6ca;border-radius:12px;padding:9px;color:inherit;background:white}
+button{background:#20533b;border:0;color:white;font-weight:700;cursor:pointer;border-radius:28px}
+label{font-weight:650;font-size:14px;display:block;margin:10px 0 4px}
+button:disabled{background:#f5f5f2;color:#979e95;cursor:default}
+.row button,header button{width:auto;min-width:42px;color:#20533b;background:#eff4ed}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:14px;margin:8px 0}
+#days button{color:#20533b;background:#e7f1e7;padding:0;border-radius:10px;min-height:38px}
+#days button:disabled{color:#abb0a9;background:#fafaf8}
+#days button[aria-pressed=true]{background:#20533b;color:white}
+#days .mine{box-shadow:inset 0 -4px #c29238}
+#status{font-weight:600;color:#20533b;overflow-wrap:anywhere;position:sticky;top:0;background:#f7f6f1;z-index:1}
+#status:not(:empty){padding:10px 0}#rides p{border-top:1px solid #ddd;padding:10px 0;margin:0}
+#buy{display:block;text-align:center;margin:16px auto}.action{margin-top:12px}
+</style></head><body><main>
+<header><a href="https://dkandangkudo.com">D’Kandang Kudo</a><button id="exit" hidden>Sign out</button></header>
+<div id="status" role="status"></div>
+<section id="login">
+<span class="kicker">COACH ACCESS</span><h1>Coach login</h1>
+<form id="request"><label for="email">Stable admin email</label><input type="email" id="email" autocomplete="email" required>
+<button class="action">Send my code</button></form>
+<form id="verify" hidden><label for="pin">10-character coach code</label><input required id="pin" autocomplete="one-time-code" minlength="10" maxlength="10">
+<button class="action">Sign in</button></form></section>
+<div id="dashboard" hidden>
+<section>
+<div class="row"><span class="kicker">STABLE CALENDAR · MYT</span><button id="refresh">Refresh</button></div>
+<div class="row"><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button></div>
+<div id="days"></div><small>Gold marks booked days. The smaller number shows how many rides are booked.</small>
+<div class="row"><h2 id="date"></h2><button id="today">Today</button></div>
+<div id="rides"></div>
+<details><summary>Manage availability</summary>
+<small id="open"></small>
+<label for="hour">Block an empty hour or day</label><select id="hour"></select>
+<button id="block" class="action">Block availability</button><div id="blocks"></div>
+</details></section>
+<section><span class="kicker">STUDENT RECORDS</span><h2>Riders &amp; payments</h2>
+<input id="search" type="search" aria-label="Find rider or order" placeholder="Search name, email or order">
+<small>Totals cover the entire order. Membership reflects the latest payment sync.</small><div id="list"></div></section>
+</div></main>
+<style>
+article,details{border-top:1px solid #dde5dd;padding:14px 0;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:700;color:#20533b}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.actions button{width:auto;font-size:14px;padding:8px 14px}
+.actions .secondary{background:#edf3eb;color:#20533b}
+.actions .cancel{background:#fff0eb;color:#943a23}
+#days button{line-height:1.2;padding:6px 0}
+#days small{color:inherit;margin:0;font-size:11px}
+#list{max-height:60vh;overflow:auto}
+input,select{max-width:100%;min-width:0}
+</style><script>
+const el=id=>document.getElementById(id);
+const call=(name,...args)=>new Promise((resolve,reject)=>{
+ google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
+});
+let token='',data=null,day='',busy=false,expiry;
+function clear(){
+ clearTimeout(expiry);token='';data=null;day='';
+ el('dashboard').hidden=el('exit').hidden=el('verify').hidden=true;
+ el('login').hidden=false;el('request').reset();el('verify').reset();el('search').value='';
+ for(const id of ['rides','blocks','days','list','date','open','hour','month'])el(id).replaceChildren();
+}
+async function task(fn){
+ if(busy)return;
+ busy=true;document.querySelector('main').inert=true;el('status').textContent='Please wait…';
+ try{el('status').textContent=await fn()||''}
+ catch(e){if(e.message.includes('session expired'))clear();el('status').textContent=e.message.replace(/^Error: /,'')}
+ finally{busy=false;document.querySelector('main').inert=false}
+}
+el('request').onsubmit=e=>{e.preventDefault();task(async()=>{
+ await call('coachCode',el('email').value);el('verify').hidden=false;
+ return 'Check the registered coach inbox. Codes expire in 10 minutes. Allow a minute before requesting another.';
+})};
+el('verify').onsubmit=e=>{e.preventDefault();task(async()=>{
+ token=await call('coachSignIn',el('email').value,el('pin').value);el('pin').value='';
+ expiry=setTimeout(()=>{clear();el('status').textContent='Session expired. Sign in again.'},3600000);
+ try{await load('')}catch(e){clear();throw e}
+})};
+el('exit').onclick=()=>task(async()=>{const old=token;clear();await call('coachLogout',old);return 'Signed out.'});
+window.addEventListener('pagehide',clear);
+function put(parent,tag,text){
+ const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function button(parent,label,fn,style=''){
+ const b=put(parent,'button',label);b.className=style;b.onclick=fn;return b;
+}
+function change(req,question){
+ if(!confirm(question))return;
+ task(async()=>{
+   const result=await call('coachChange',token,req);
+   try{await load(data.month)}catch(e){clear();return result+'. Sign in again to refresh.'}
+   return result;
+ });
+}
+const dateOf=d=>new Date(d+'T12:00:00Z');
+const fmt=(d,options)=>dateOf(d).toLocaleDateString('en-GB',{timeZone:'UTC',...options});
+function move(n){
+ const d=dateOf(data.month+'-01');d.setUTCMonth(d.getUTCMonth()+n);
+ task(()=>load(d.toISOString().slice(0,7)));
+}
+el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);
+el('today').onclick=()=>task(async()=>{day='';await load('')});
+el('refresh').onclick=()=>move(0);
+async function load(month){
+ const session=token,result=await call('coachMonth',session,month);
+ if(!session||token!==session)return;
+ data=result;
+ el('dashboard').hidden=el('exit').hidden=false;el('login').hidden=true;
+ const first=data.month+'-01',grid=el('days');
+ el('month').textContent=fmt(first,{month:'long',year:'numeric'});grid.replaceChildren();
+ for(const d of ['Mo','Tu','We','Th','Fr','Sa','Su'])put(grid,'span',d);
+ for(const [k,entry] of Object.entries(data.days)){
+   const b=button(grid,+k.slice(-2),()=>select(k),entry.rides.length?'mine':'');b.dataset.day=k;b.setAttribute('aria-label',k+' · '+entry.rides.length+' booked');
+   if(k===first)b.style.gridColumnStart=(dateOf(k).getUTCDay()+6)%7+1;
+   if(entry.rides.length)put(b,'small',String(entry.rides.length));
+ }
+ select(data.days[day]?day:data.days[data.today]?data.today:first);people();
+}
+function select(k){
+ day=k;
+ document.querySelectorAll('#days button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
+ el('date').textContent=fmt(k,{weekday:'short',month:'short',day:'numeric'});
+ const info=data.days[k],root=el('rides');root.replaceChildren();
+ if(!info.rides.length)put(root,'small','No rides scheduled.');
+ for(const r of info.rides){
+   const card=put(root,'article','');
+   put(card,'strong',r.start.slice(-5)+' · '+r.name);
+   put(card,'small',r.status+' · '+r.email+' · '+r.order);
+   const bar=put(card,'div','');bar.className='actions';
+   function act(action,label,question,style=''){
+     button(bar,label,()=>change({...r,action},question+' '+r.name+' · '+r.start+' MYT?'),style);
+   }
+   if(!r.started&&r.status.startsWith('Awaiting'))act('approve','Approve','Confirm and email');
+   if(r.started&&r.status!=='Attended')act('attend','Attended','Mark attended for');
+   if(r.started&&r.status!=='No-show')act('miss','No-show','Keep the session charged and mark absent for','secondary');
+   if(r.status==='Attended')continue;
+   const form=document.createElement('div');form.hidden=true;
+   button(bar,'Reschedule',()=>form.hidden=!form.hidden,'secondary');
+   act('cancel','Cancel ride','Return one credit and email','cancel');
+   card.append(form);
+   const date=put(form,'input','');date.type='date';date.min=data.today;date.value=k<data.today?data.today:k;date.setAttribute('aria-label','New date');
+   const hour=put(form,'select','');hour.setAttribute('aria-label','New hour');
+   hour.replaceChildren(...data.hours.map(t=>new Option(t,t)));hour.value=r.start.slice(-5);
+   button(form,'Move and confirm',()=>{
+     if(!date.reportValidity()||!date.value)return;
+     change({...r,action:'move',day:date.value,time:hour.value},'Move '+r.name+' to '+date.value+' at '+hour.value+' MYT and email them?');
+   });
+ }
+ el('open').textContent=info.open.length?'Hours with spaces · '+info.open.join(', '):'No openings.';
+ el('hour').replaceChildren(new Option('Full riding day','day'),...info.open.filter(t=>!info.rides.some(r=>r.start.endsWith(t))).map(t=>new Option(t,t)));
+ el('block').disabled=k<data.today||dateOf(k).getUTCDay()===1;
+ el('blocks').replaceChildren();
+ for(const b of data.blocks.filter(b=>b.start.startsWith(k))){
+   const row=put(el('blocks'),'div',b.start.slice(-5)+' – '+b.end.slice(-5));row.className='row';
+   button(row,'Unblock',()=>change({action:'unblock',id:b.id},'Remove this calendar block?'));
+ }
+}
+el('block').onclick=()=>change({action:'block',day,time:el('hour').value},'Block '+day+' · '+el('hour').selectedOptions[0].textContent+'?');
+function people(){
+ const query=el('search').value.toLowerCase().trim(),list=el('list');list.replaceChildren();
+ for(const p of data.people){
+   if(![p.name,p.email,p.order].join(' ').toLowerCase().includes(query))continue;
+   const row=put(list,'article','');
+   put(row,'strong',p.name+' · '+p.left+' left');
+   put(row,'small',p.email+' · '+p.phone);
+   put(row,'div',p.product+' · '+p.payment+' · RM'+p.total);
+   put(row,'small',p.order+' · '+p.member);
+ }
+ if(!list.childElementCount)put(list,'small','No matching orders.');
+}
+el('search').oninput=people;
+</script></body></html>
+`;
 
 const PORTAL_HTML_ = `<!doctype html><html lang="en"><head><base target="_top"><meta charset="utf-8">
 <style>
