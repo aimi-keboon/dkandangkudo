@@ -23,7 +23,8 @@ const OUT_HEADERS = [
   "Pax","Price / Pax (RM)","Total (RM)","Ride Date","Session","Notes",
   "Timing Acknowledged","Source",
   "Stripe Session ID","Stripe Customer ID","Payment Confirmed At","Last Checked At",
-  "Helmet Count","Boots Count","Rental Total (RM)","Riding Option","Paddock Hours","Preferred Time"
+  "Helmet Count","Boots Count","Rental Total (RM)","Riding Option","Paddock Hours","Preferred Time",
+  "Client Email Sent","Admin Email Sent","Admin Calendar Event ID"
 ];
 const MEM_HEADERS = [
   "Submitted At","Member Registration ID","Registration Status","Payment Status","Name","Phone",
@@ -161,7 +162,7 @@ function parseRiding_(p) {
   const hours=1; // Every riding reservation is for one hour; package sessions are booked separately.
   const preferredTime=String(p.preferred_time||"");
   const unitCents=DKK.ridingPrices[service];
-  if(!name || name.length>120 || !validPhone_(phone) || !validEmail_(email) ||
+  if(!name || name.length>120 || !validPhone_(phone) || !singleAddress_(email) ||
     !Number.isInteger(pax) || pax<1 || pax>DKK.maxPax ||
     !Object.prototype.hasOwnProperty.call(DKK.ridingPrices,service) ||
     !DKK.oneHourSlots.includes(preferredTime) ||
@@ -357,8 +358,121 @@ function syncDkkPayments() {
     syncMemberships_(book.getSheetByName(DKK.membership));
   } finally{lock.releaseLock();}
 }
+
+const RIDE_ZONE = "Asia/Kuala_Lumpur";
+const RIDE_LOCATION = "D'Kandang Kudo Stable, Lot 2947, Kampung Jimah Baru, 71950 Siliau, Negeri Sembilan";
+const RIDE_PRODUCTS = {"lesson-trial":"Trial class (1 session)","lesson-5":"5 riding lessons",
+  "lesson-10":"10 riding lessons","paddock-hour":"Paddock riding (1 hour)"};
+
+function rideAdmin_() {
+  const email = String(props_().getProperty("DKK_ADMIN_EMAIL") || "").trim();
+  if (!singleAddress_(email)) throw new Error("Check DKK_ADMIN_EMAIL");
+  return email;
+}
+function singleAddress_(email) {
+  return validEmail_(email) && !/[,;<>\s]/.test(email);
+}
+function rideCalendar_() {
+  const id = String(props_().getProperty("DKK_ADMIN_CALENDAR_ID") || rideAdmin_()).trim();
+  const cal = CalendarApp.getCalendarById(id);
+  if (!cal) throw new Error("Check DKK_ADMIN_CALENDAR_ID and calendar access");
+  return cal;
+}
+// Run interactively as the owner of the existing five-minute trigger.
+function setupPaidRides() {
+  rideAdmin_();
+  const calendar = rideCalendar_();
+  MailApp.getRemainingDailyQuota();
+  setupDkkCheckout();
+  console.log("Paid ride notifications configured for " + calendar.getName());
+}
+function rideDetails_(row, riders, zone) {
+  const fmt = (v, pattern) => v instanceof Date ? Utilities.formatDate(v,zone,pattern) : String(v).trim();
+  const day = fmt(row[10],"yyyy-MM-dd");
+  const time = fmt(row[24] || row[11],"HH:mm").replace(/^(\d):/,"0$1");
+  const start = new Date(day+"T"+time+":00+08:00");
+  if (!DKK.oneHourSlots.includes(time) || !Number.isFinite(start.getTime()) ||
+      Utilities.formatDate(start,RIDE_ZONE,"yyyy-MM-dd")!==day) throw new Error("Check ride date and time");
+  const end = new Date(start.getTime()+3600000);
+  const slot = Utilities.formatDate(start,RIDE_ZONE,"EEE, d MMM yyyy, h:mm a") +
+    " – " + Utilities.formatDate(end,RIDE_ZONE,"h:mm a") + " (Malaysia time)";
+  const product = RIDE_PRODUCTS[row[22]];
+  const id = String(row[1]);
+  if (!product || riders.length!==Number(row[7]) || !riders.length) throw new Error("Check rider records");
+  const money = v => "RM"+Number(v).toFixed(2);
+  const contact = String(row[6]).trim();
+  const clean = v => String(v || "").replace(/^'(?=[=+@-])/,"").replace(/[\r\n]+/g," ");
+  const common = ["D’Kandang Kudo Stable", "Booking reference: "+id, "Payment received: "+money(row[9]),
+    "Requested ride: "+slot, "Location: "+RIDE_LOCATION, "https://share.google/4D2YEM4XT6NJR5cBn",
+    "", product+" · "+row[7]+" rider(s) × "+money(row[8]),
+    "First-visit rentals: "+row[19]+" helmet(s), "+row[20]+" pair(s) of boots · "+money(row[21]),
+    "Booking contact: "+clean(row[4])+" · "+clean(row[5])+" · "+contact, "", "Riders"];
+  const body = admin => common.concat(riders.map(r => {
+    const gear = [r[6]==="Yes"?"helmet":"",r[7]==="Yes"?"boots":""].filter(Boolean);
+    return r[1]+". "+clean(r[2])+" · "+r[5]+" · "+(gear.join(" + ") || "no rentals")+
+      (admin ? " · "+clean(r[3])+" · "+r[4]+" kg" : "");
+  }), ["", "Booking notes: "+(clean(row[12]) || "None"), "",
+    admin ? "Please review availability, rider suitability and weather before confirming the slot." :
+      "Your payment is confirmed. Please wait for the stable to confirm your requested slot before travelling.",
+    row[22]==="lesson-5" || row[22]==="lesson-10" ? "Arrange remaining sessions directly with the stable." : "",
+    "Stable phone: +60 19-258 4291"]).join("\n");
+  return {id,contact,product,start,end,clientBody:body(false),adminBody:body(true),pax:row[7]};
+}
+function calendarHold_(ride) {
+  const cal=rideCalendar_();
+  const title="DKK · Paid hold · "+ride.product+" · "+ride.pax+" rider(s) · "+ride.id;
+  const found=cal.getEvents(ride.start,ride.end).find(event=>event.getTitle()===title);
+  const event=found || cal.createEvent(title,ride.start,ride.end,{location:RIDE_LOCATION,
+    description:"Paid. Awaiting stable confirmation. See admin email for "+ride.id+"."});
+  event.setVisibility(CalendarApp.Visibility.PRIVATE);
+  return event.getId();
+}
+function deliverRide_(sheet,num,row,ride) {
+  function attempt(index,fn) {
+    if(row[index]!=="Pending")return;
+    try {
+      const result=fn();
+      sheet.getRange(num,index+1).setValue(result);
+      SpreadsheetApp.flush();
+      row[index]=result;
+    } catch(err) { console.warn("Delivery pending "+ride.id+" / "+OUT_HEADERS[index]+": "+err.message); }
+  }
+  attempt(27,()=>calendarHold_(ride));
+  function send(to,subject,body) {
+    if(!singleAddress_(to))throw new Error("Check recipient address");
+    MailApp.sendEmail({to,subject:subject+" | "+ride.id,body,name:"D'Kandang Kudo Stable"});
+    return new Date();
+  }
+  attempt(25,()=>send(ride.contact,"Payment received – ride pending confirmation",ride.clientBody));
+  attempt(26,()=>send(rideAdmin_(),"Paid booking – review requested",ride.adminBody));
+}
+function deliverPaidRides_(sheet,rows) {
+  const due=[];
+  rows.forEach((r,i)=>{
+    if(r[3]==="Paid" && r[14]==="riding-booking" && r.slice(25,28).includes("Pending"))due.push(i);
+  });
+  if(!due.length)return;
+  const book=sheet.getParent(), riders=book.getSheetByName(DKK.riders);
+  const grouped=new Map();
+  if(!riders || riders.getLastRow()<2)throw new Error("Missing rider details");
+  riders.getRange(2,1,riders.getLastRow()-1,RIDER_HEADERS.length).getValues().forEach(r=>{
+    if(!grouped.has(r[0]))grouped.set(r[0],[]);
+    grouped.get(r[0]).push(r);
+  });
+  for(const i of due) {
+    const r=rows[i];
+    try {
+      const ride=rideDetails_(r,grouped.get(r[1]) || [],book.getSpreadsheetTimeZone());
+      deliverRide_(sheet,i+2,r,ride);
+    } catch(err) { console.warn("Check paid booking "+r[1]+": "+err.message); }
+  }
+}
+
 function syncOutrides_(sheet) {
   if(!sheet||sheet.getLastRow()<2)return;
+  if(sheet.getMaxColumns()<OUT_HEADERS.length ||
+    sheet.getRange(1,1,1,OUT_HEADERS.length).getValues()[0].some((v,i)=>v!==OUT_HEADERS[i]))
+    throw new Error("Run setupPaidRides before syncing payments");
   const rows=sheet.getRange(2,1,sheet.getLastRow()-1,OUT_HEADERS.length).getValues();
   let processed=0;
   for(let i=rows.length-1;i>=0&&processed<40;i--){
@@ -377,6 +491,11 @@ function syncOutrides_(sheet) {
       let status="Pending",booking="Awaiting payment";
       if(session.status==="complete"&&session.payment_status==="paid") {
         status="Paid";booking="Awaiting stable confirmation";
+        if(row[14]==="riding-booking"){
+          const pending=["Pending","Pending","Pending"];
+          sheet.getRange(i+2,26,1,3).setValues([pending]);
+          row.splice(25,3,...pending);
+        }
         sheet.getRange(i+2,18).setValue(new Date());
         if(session.customer)sheet.getRange(i+2,17).setValue(safe_(session.customer));
       } else if(session.status==="expired") {
@@ -384,10 +503,13 @@ function syncOutrides_(sheet) {
       } else if(session.status==="complete")status="Processing";
       sheet.getRange(i+2,3).setValue(booking);
       sheet.getRange(i+2,4).setValue(status);
+      row[3]=status;
       sheet.getRange(i+2,19).setValue(new Date());
-      if(status==="Paid"&&previous!=="Paid")notifyPaid_(String(row[6]),id,"Riding payment verified. Your ride is awaiting stable confirmation.");
+      if(status==="Paid"&&row[14]!=="riding-booking")notifyPaid_(String(row[6]),id,"Riding payment verified. Your ride is awaiting stable confirmation.");
     } catch(err){console.warn("Riding sync error "+id+": "+err.message);}
   }
+  SpreadsheetApp.flush();
+  deliverPaidRides_(sheet,rows);
 }
 function syncMemberships_(sheet) {
   if(!sheet||sheet.getLastRow()<2)return;

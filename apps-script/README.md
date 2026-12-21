@@ -1,5 +1,12 @@
 # D'Kandang Kudo — Riding lessons and paddock bookings
 
+## Enable paid ride emails and calendar holds
+
+1. Back up the deployed project and sheet. Use the existing checkout project and trigger owner's account. Set DKK_ADMIN_EMAIL in Script Properties to the private admin mailbox. DKK_ADMIN_CALENDAR_ID defaults to that email. Set an explicit calendar ID if different. The trigger owner needs write access.
+2. Replace Code.gs, run setupPaidRides immediately and grant Calendar, email and spreadsheet access. This runs setupDkkCheckout and adds columns Z–AB to Riding Bookings. Check there is one syncDkkPayments trigger. Deploy a new version at the existing URL. Time triggers run saved code, so finish authorization before resuming bookings.
+3. Newly verified riding payments queue separate admin and client emails and a private one-hour calendar hold for the first requested slot in Malaysia time. Staff still confirm availability. Adjust holds manually for changes, cancellations and refunds. Existing Paid rows with blank delivery fields are skipped.
+4. Check Z–AB for sent timestamps and the event ID. Pending steps retry every five minutes. Investigate repeated failures in Executions. If interrupted after sending but before recording success, a message can repeat. Check delivery and the calendar before manually retrying. Run node apps-script/paid-rides.test.cjs for offline checks. The test file is not part of the Apps Script deployment.
+
 ## Current services (MYR, per rider)
 - Trial horse riding lessons: **RM75 per class (maximum 2 per rider; one class per booking)**
 - Horse riding lessons: **RM450 for 5 sessions**
